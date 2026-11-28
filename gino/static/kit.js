@@ -4,7 +4,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 export const U = { time: { value: 0 } };           // shared shader clock
 export const env = { season: 'summer', art: [], artKey: '', lite: false,
-  oldGino: typeof location !== 'undefined' && /[?&]oldgino\b/.test(location.search) };   // ?oldgino shows the simple shapes model
+  oldGino: typeof location !== 'undefined' && /[?&]oldgino\b/.test(location.search),   // ?oldgino shows the simple shapes model
+  oldWorld: typeof location !== 'undefined' && /[?&]oldworld\b/.test(location.search) };   // ?oldworld: simple shapes for trees, cottage, rocks, mountains
 
 const mats = new Map();
 export function mat(color, extra = {}) {
