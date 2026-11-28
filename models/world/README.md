@@ -10,7 +10,7 @@ python3.13 -m venv /opt/bvenv && /opt/bvenv/bin/pip install bpy==5.1.2 pillow nu
 /opt/bvenv/bin/python build_world.py tex world-raw.glb      # the models -> one glTF file (~4.5 MB)
 npx @gltf-transform/cli webp world-raw.glb a.glb --quality 82
 npx @gltf-transform/cli weld a.glb b.glb
-npx @gltf-transform/cli meshopt b.glb ../../gino/static/models/world.glb   # ~1.1 MB
+npx @gltf-transform/cli meshopt b.glb ../../gino/static/models/world.glb   # ~0.9 MB
 cp tex/grass_d.jpg tex/dirt.jpg tex/rock.jpg ../../gino/static/textures/     # ground detail used by realworld.js
 ```
 
