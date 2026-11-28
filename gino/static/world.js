@@ -1,4 +1,4 @@
-// Gino's 3D world. three.js r186, WebGLRenderer + bloom. Everything is procedural (no model or texture files).
+// Gino's 3D world. three.js r186, WebGLRenderer + bloom. Mostly procedural; Gino and the trees, cottage, rocks and mountains are Blender models.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -10,6 +10,12 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { seasonDecor, LOOKS } from './seasons.js';
 import { U, env, B, mat, geos, part, rng, windy, buildItem, buildGino, textSprite, waterMat as sharedWater, ripples } from './kit.js?v=2';   // ?v= makes phones that kept an old copy fetch the new one
+import * as RW from './realworld.js';
+
+// The Blender-made trees, cottage, rocks and mountains (realworld.js). Loaded once, before any world is built; if it
+// fails or takes too long, or ?oldworld is in the address, the world keeps its simple shapes.
+const REAL = env.oldWorld ? false : await Promise.race([RW.load().then(() => true, e => { console.warn('realistic world not loaded', e); return false; }),
+  new Promise(res => setTimeout(() => res(false), 25000))]);
 
 const CELL = 2, GW = 16, GH = 10, WATER_Y = -0.3;
 const LAKE = { x: 7, z: -29, r: 13 };
@@ -49,6 +55,7 @@ export function createWorld(container, tooltip, opts = {}) {
   const S = SEASON[env.season];
   const small = container.clientWidth < 600;
   env.lite = !!opts.lite || small;      // phones and the server camera get lighter trees
+  if (REAL) RW.install();
 
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 2));
@@ -284,6 +291,7 @@ export function createWorld(container, tooltip, opts = {}) {
   for (let i = 0; i < FN; i++) flakeSeed.set([(r0() - 0.5) * 70, r0() * 30, (r0() - 0.5) * 70, r0() * 6], i * 4);
   const flakeGeo = new THREE.BufferGeometry(); flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePos, 3));
   const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.22, transparent: true, opacity: 0, depthWrite: false })); flakes.frustumCulled = false; scene.add(flakes);
+  if (REAL) { RW.landscape(scene); if (env.season === 'autumn') RW.autumn(scene, groundY); }   // textured ground, real peaks, autumn leaves
 
   // birds, butterflies / fireflies
   const birds = [];
@@ -789,6 +797,7 @@ export function createWorld(container, tooltip, opts = {}) {
     if (flakes.visible) { const snow = W.snow > 0.3; flakes.material.color.set(snow ? '#ffffff' : S.leaves?.[0] || '#e08a2e'); flakes.material.size = snow ? 0.22 : 0.3; const cnt = snow ? FN : 140;
       for (let i = 0; i < FN; i++) { const s = flakeSeed[i * 4 + 3]; const y = i < cnt ? 30 - ((flakeSeed[i * 4 + 1] + t * (snow ? 2.6 : 1.5)) % 30) : -50; flakePos.set([cx + flakeSeed[i * 4] + Math.sin(t * 0.8 + s) * 1.5, y, cz + flakeSeed[i * 4 + 2] + Math.cos(t * 0.6 + s) * 1.5], i * 3); } flakeGeo.attributes.position.needsUpdate = true; }
 
+    if (REAL) RW.tick(t);
     opts.director?.(t, dt);   // the clip maker (static/clip.html) steers the camera itself, shot by shot
     controls.update();
     sky.position.copy(camera.position);
