@@ -218,6 +218,8 @@ def send(cid: int, title: str = "", privacy: str = "", allow_comment: bool = Fal
     problem = public.check(title)
     if problem:
         raise RuntimeError("The caption mentions something private, so it can't go on TikTok. " + problem)
+    if title != row[0]["caption"]:  # dad changed the words: keep them, so "Copy caption" gives the same ones
+        db.x("UPDATE clips SET caption=? WHERE id=?", (title, cid))
     size = video.stat().st_size
     if size > 64_000_000:
         raise RuntimeError("That clip is too big to send in one piece.")
@@ -257,7 +259,9 @@ def send(cid: int, title: str = "", privacy: str = "", allow_comment: bool = Fal
     db.event("tiktok", f"sent a clip to TikTok ({mode()})")
     if mode() == "direct":
         return "Sent! TikTok is processing it. It shows up on the account in a few minutes."
-    return "Sent! Open the TikTok app: it's waiting in your inbox. Tick 'AI-generated content' and post it."
+    # TikTok's drafts can't carry words: the inbox upload has no caption field (only direct posts do). So dad pastes it.
+    return ("Sent! The caption is copied for you. Open the TikTok app: the video is waiting in your inbox. "
+            "Tap the caption box and paste, tick 'AI-generated content', then post it.")
 
 
 def _watch(cid: int, pid: str) -> None:
@@ -273,7 +277,7 @@ def _watch(cid: int, pid: str) -> None:
         if st == "PUBLISH_COMPLETE":
             return _mark(cid, "posted", "On TikTok now")
         if st == "SEND_TO_USER_INBOX":
-            return _mark(cid, "sent", "Waiting in your TikTok inbox: finish posting it in the app")
+            return _mark(cid, "sent", "Waiting in your TikTok inbox: paste the caption and post it in the app")
         if st == "FAILED":
             return _mark(cid, "failed", f"TikTok couldn't use it ({d.get('fail_reason', 'no reason given')})")
     _mark(cid, "sent", "Sent; TikTok didn't say when it finished. Check the app.")
