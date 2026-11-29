@@ -182,6 +182,39 @@ def test_direct_posts_are_labelled_ai_and_respect_tiktoks_choices(monkeypatch, t
         tiktok.send(cid, privacy="PUBLIC_TO_EVERYONE")
 
 
+def test_the_caption_and_hashtags_go_with_a_direct_post_and_drafts_tell_dad_to_paste(monkeypatch, tmp_path):
+    monkeypatch.setattr(tiktok, "connected", lambda: True)
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"0" * 20000)
+    monkeypatch.setattr(clips, "path", lambda cid: video)
+    cap = f"A day in Gino's life 🌿 {clips.HASHTAGS}"
+    calls = []
+
+    def api(path, body=None):
+        calls.append((path, body))
+        if path.endswith("creator_info/query/"):
+            return {"privacy_level_options": ["SELF_ONLY"], "max_video_post_duration_sec": 600}
+        return {"publish_id": "p1", "upload_url": "https://upload.example/x"}
+    monkeypatch.setattr(tiktok, "_api", api)
+    monkeypatch.setattr(tiktok, "_http", lambda *a, **k: (201, {}))
+    monkeypatch.setattr(tiktok, "_watch", lambda *a: None)
+    add = lambda: db.x("INSERT INTO clips(ts,kind,title,caption,status,filename,seconds) VALUES(?,?,?,?,?,?,?)",
+                       (time.time(), "day", "t", cap, "ready", "v.mp4", 20))
+
+    monkeypatch.setattr(config, "TIKTOK_MODE", "direct")
+    tiktok.send(add(), privacy="SELF_ONLY")
+    title = [b for p, b in calls if p.endswith("/video/init/")][-1]["post_info"]["title"]
+    assert title == cap and "#capybara" in title
+
+    monkeypatch.setattr(config, "TIKTOK_MODE", "drafts")
+    cid = add()
+    msg = tiktok.send(cid, title="My own words #capybara")
+    assert "paste" in msg  # TikTok drafts can't carry words, so dad pastes them in the app
+    assert [b for p, b in calls][-1] == {"source_info": {"source": "FILE_UPLOAD", "video_size": 20000,
+                                                         "chunk_size": 20000, "total_chunk_count": 1}}
+    assert db.q("SELECT caption FROM clips WHERE id=?", (cid,))[0]["caption"] == "My own words #capybara"
+
+
 # ---------------------------------------------------------------- polishing on dad's PC (FilmCraft)
 
 def ready_clip(tmp_path, kind="day", **cols):
