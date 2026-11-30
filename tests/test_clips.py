@@ -299,7 +299,7 @@ def test_every_clip_opens_and_ends_on_his_face(kind):
     assert first["cam"]["around"] == "face" and first["cam"]["from"] == clips.FACE  # opens close on his face...
     assert first["cam"]["to"][0] > first["cam"]["from"][0]                           # ...then pulls back
     assert last["cam"]["around"] == "face" and last["cam"]["to"] == clips.FACE      # ends zoomed back in: it loops
-    assert last["dur"] > job["end_seconds"] and (not last.get("asleep") or kind == "sleep")  # bedtime ends asleep
+    assert last["dur"] > job["end_seconds"] and not last.get("asleep")
     # a quick cut to his face somewhere in the middle, and (when awake) words beside his face
     assert any(s.get("face") for s in job["shots"][1:-1])
     assert any(c.get("style") == "speech" for s in job["shots"] for c in s["captions"])
@@ -912,7 +912,7 @@ def test_before_i_sleep_has_rain_and_soft_music():
     job = clips.plan("sleep")
     assert job["music"]["file"] == "lofi" and 0 < job["music"]["volume"] < 1
     assert all(s.get("weather") == "rain" for s in job["shots"])
-    assert job["shots"][-1].get("asleep")
+    assert job["shots"][-1].get("cute") == "curl"  # it ends with him curled up, eyes shut
     total = sum(s["dur"] for s in job["shots"])
     args, graph = clips._audio_args(job["sounds"], total, job["music"])
     assert "lofi.m4a" in " ".join(args) and "-ss" in args and "amix" in graph and graph.endswith("[aout]")

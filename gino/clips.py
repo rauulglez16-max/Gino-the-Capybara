@@ -483,26 +483,28 @@ def _story_weather(c) -> dict:
 
 
 def _story_sleep(c) -> dict:
-    """A slow, cosy wind-down: rain, soft lofi music, a big yawn, and he curls up to sleep."""
+    """A slow, cosy wind-down: rain, soft lofi music, a big yawn, and he curls up to sleep. Filmed in the last of the
+    evening light (at real night time his face is too dark to see in the rain)."""
     cosy = _favourite(c.state, ("house", "bed", "hammock", "tent", "campfire"))
-    calm = _opener([21.4, 21.7], "Time to wind down… 🌧️", mood="sleepy", weather="rain")
-    rain = {"dur": 5.0, "hour": [21.7, 22.1], "weather": "rain", "speed": 0.6, "tint": 0.2,
+    calm = _opener([17.6, 17.8], "Time to wind down… 🌧️", mood="sleepy", weather="rain")
+    rain = {"dur": 5.0, "hour": [17.8, 18.1], "weather": "rain", "speed": 0.6, "tint": 0.1,
             "cam": {"around": "home", "from": [24, 9, -0.5], "to": [21, 8, -0.3]},
             "captions": [{"text": "Listen to the rain… 🌧️", "at": 0.8, "y": "bottom"}]}
-    spot = {"dur": 4.2, "hour": [22.1, 22.4], "weather": "rain", "speed": 0.7, "pose": "sit", "tint": 0.25,
+    spot = {"dur": 4.2, "hour": [18.1, 18.3], "weather": "rain", "speed": 0.7, "pose": "sit", "tint": 0.1,
             "cam": {"around": "gino", "from": [4.4, 1.5, 0.6], "to": [3.8, 1.3, 0.8]},
             "captions": [{"text": "Finding the cosiest spot 🏡", "at": 0.5, "y": "bottom"}]}
     if cosy:
         spot["near"] = {"id": cosy["id"], "dist": _near(cosy), "side": 0.9}
         spot["cam"] = {"around": "gino", "from": [5.2, 1.9, 1.1], "to": [4.4, 1.6, 1.3]}
-    yawn = _face(2.8, [22.4, 22.5], frm=[2.2, 0.35, -0.4], to=[1.9, 0.3, -0.25], mood="sleepy", weather="rain",
-                 pose="stretch", say=[_say("*biiig yawn* 🥱", 0.3)], tint=0.25, speed=0.7)
-    curl = {"dur": 5.0, "hour": [22.5, 22.9], "weather": "rain", "speed": 0.6, "cute": "curl", "pose": "nap",
-            "emotion": "sleepy", "tint": 0.35,
+    yawn = _face(2.8, [18.3, 18.4], frm=[2.2, 0.35, -0.4], to=[1.9, 0.3, -0.25], mood="sleepy", weather="rain",
+                 pose="stretch", say=[_say("*biiig yawn* 🥱", 0.3)], tint=0.15, speed=0.7)
+    curl = {"dur": 5.0, "hour": [18.4, 18.7], "weather": "rain", "speed": 0.6, "cute": "curl", "pose": "nap",
+            "emotion": "sleepy", "tint": 0.2,
             "cam": {"around": "gino", "from": [4.4, 1.8, 0.3], "to": [3.2, 1.2, 0.45]},
             "captions": [{"text": "Curling up… 💤", "at": 0.8, "y": "bottom"}]}
-    night = _face(END_SHOT + 1.0, [22.9, 23.2], frm=[6, 2.0, 0.55], to=FACE, asleep=True, tint=0.45,
-                  weather="rain", speed=0.6,
+    # he ends curled up with his eyes shut (not "asleep": asleep, he'd get up and trot off to his bed mid-shot)
+    night = _face(END_SHOT + 1.0, [18.7, 19.0], frm=[6, 2.0, 0.55], to=FACE, mood="sleepy", tint=0.25,
+                  weather="rain", speed=0.6, pose="nap", cute="curl",
                   captions=[{"text": "Goodnight 🌙 Sleep well", "at": 0.3, "until": 1.0 + END_SHOT - END_SECONDS,
                              "y": "bottom"}])
     shots = [calm, rain, spot, yawn, curl, night]
