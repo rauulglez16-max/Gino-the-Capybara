@@ -15,7 +15,10 @@ def body():
 def words(job) -> str:
     """Every bit of text a clip shows or posts."""
     caps = [c["text"] for s in job["shots"] for c in s.get("captions", [])]
-    return "\n".join([job["title"], job["caption"], *job["end"], *caps])
+    cards = [t for s in job["shots"] for p in s.get("panels", []) for t in [p["title"], *p["lines"]]]
+    cards += [b["label"] for s in job["shots"] for b in (s.get("bars") or {}).get("items", [])]
+    cards += [v for s in job["shots"] for k, v in (s.get("split") or {}).items() if k != "art"]
+    return "\n".join([job["title"], job["caption"], *job["end"], *caps, *cards])
 
 
 def paint(title, dream=False, publish=True):
@@ -296,7 +299,7 @@ def test_every_clip_opens_and_ends_on_his_face(kind):
     assert first["cam"]["around"] == "face" and first["cam"]["from"] == clips.FACE  # opens close on his face...
     assert first["cam"]["to"][0] > first["cam"]["from"][0]                           # ...then pulls back
     assert last["cam"]["around"] == "face" and last["cam"]["to"] == clips.FACE      # ends zoomed back in: it loops
-    assert last["dur"] > job["end_seconds"] and not last.get("asleep")
+    assert last["dur"] > job["end_seconds"] and (not last.get("asleep") or kind == "sleep")  # bedtime ends asleep
     # a quick cut to his face somewhere in the middle, and (when awake) words beside his face
     assert any(s.get("face") for s in job["shots"][1:-1])
     assert any(c.get("style") == "speech" for s in job["shots"] for c in s["captions"])
@@ -336,7 +339,8 @@ def test_private_words_never_reach_a_speech_bubble():
 def test_ordinary_days_take_turns_between_the_everyday_stories():
     day = 86400
     # an empty home can't fill a tour or a "watch it grow" clip yet
-    assert {clips.best_kind(time.time() + d * day) for d in range(30)} == {"day", "cute", "night"}
+    assert {clips.best_kind(time.time() + d * day) for d in range(30)} == {"day", "cute", "night", "try", "weather",
+                                                                           "mood", "sleep"}
     for i, (kind, x) in enumerate([("bench", 2), ("lamp", 5), ("hammock", 8), ("flowers", 11), ("pond", 13)]):
         build(f"thing {i}", kind, x, 3)
     db.x("UPDATE habitat SET ts=0")  # not new any more, so they don't need a "made" clip
@@ -799,3 +803,151 @@ def test_only_dad_can_delete_videos(monkeypatch, tmp_path):
     assert c.delete(f"/api/clips/{cid}").status_code == 401
     assert c.delete(f"/api/clips/{cid}", headers={"x-gino-key": "pw"}).json() == {"message": "Deleted."}
     assert c.delete(f"/api/clips/{cid}", headers={"x-gino-key": "pw"}).status_code == 409
+
+
+# ---------------------------------------------------------------- the newer stories
+
+def full_life(private: bool = False):
+    """A week of Gino's life: things built, a painting, a dream painting, feelings and an opened time capsule."""
+    now = time.time()
+    b = vitals.load()
+    b["born"] = now - 40 * 86400
+    vitals.save(b)
+    for i, (name, kind) in enumerate([("Star lamp", "lamp"), ("Lily pond", "pond"), ("Comfy hammock", "hammock"),
+                                      ("Old bench", "bench"), ("Tulips", "flowers")]):
+        build(name, kind, 2 + i * 3, 3 + i % 3)
+    paint("Sunset hill")
+    paint("Moon soup", dream=True)
+    for f in ("happy", "happy", "curious"):
+        db.event("feel", f"feels {f} (3/5): a nice day")
+    db.x("INSERT INTO capsules(ts,open_after,favourite,prediction,letter,snapshot,opened,reflection) "
+         "VALUES(?,?,?,?,?,?,?,?)",
+         (now - 30 * 86400, now - 86400, "watermelon", "I will have built a castle",
+          "Hello from Valencia!" if private else "Hello future me, stay fluffy",
+          '{"home": 2, "creations": 1, "art_period": ""}', now - 3600, "I never built the castle, but I'm happy"))
+
+
+NEW = ("try", "weather", "sleep", "dreamreal", "week", "mood", "capsule")
+
+
+@pytest.mark.parametrize("kind", NEW)
+def test_every_new_story_is_its_own_safe_short_video(kind):
+    full_life()
+    job = clips.plan(kind)
+    assert job["kind"] == kind
+    assert 15 <= sum(s["dur"] for s in job["shots"]) <= 30
+    assert public.check(words(job)) is None
+    first, last = job["shots"][0], job["shots"][-1]
+    assert first["cam"]["around"] == "face" and last["cam"]["to"] == clips.FACE
+
+
+@pytest.mark.parametrize("kind", ("week", "capsule"))
+def test_stories_with_nothing_to_show_hand_over_to_another(kind):
+    assert clips.plan(kind)["kind"] == "cute"
+    assert clips.plan("dreamreal")["kind"] == "day"
+
+
+def test_a_capsule_clip_reads_past_him_but_never_private_words():
+    full_life(private=True)
+    job = clips.plan("capsule")
+    text = words(job)
+    assert "Valencia" not in text and "watermelon" in text and "castle" in text
+    assert any(p["style"] == "paper" for s in job["shots"] for p in s.get("panels", []))
+    assert "2 → 5 things in my home" in text  # then and now
+    assert job["source"].startswith("capsule:")
+
+
+def test_a_freshly_opened_capsule_is_the_next_video_morning_or_night():
+    full_life()
+    assert clips.best_kind() == "capsule"
+    assert clips.slot_kind("morning") == "capsule" and clips.slot_kind("night") == "capsule"
+    db.x("INSERT INTO clips(ts,kind,title,status,source) VALUES(?,?,?,?,?)",
+         (time.time(), "capsule", "t", "ready", clips.plan("capsule")["source"]))
+    assert clips.best_kind() != "capsule"
+
+
+def test_sunday_night_is_his_week_in_30_seconds():
+    full_life()
+    db.x("UPDATE capsules SET opened=?", (time.time() - 10 * 86400,))  # an old capsule: not news any more
+    sunday = _at(19, 10)
+    while __import__("datetime").datetime.fromtimestamp(sunday).weekday() != 6:
+        sunday -= 86400
+    assert clips.slot_kind("night", sunday) == "week"
+    assert clips.slot_kind("night", sunday - 86400) != "week"
+    job = clips.plan("week")
+    text = words(job)
+    assert "Built: Tulips" in text and "Sunset hill" in text and "mostly happy" in text  # newest first
+
+
+def test_a_dream_night_puts_the_painting_next_to_real_life():
+    full_life()
+    db.x("UPDATE capsules SET opened=?", (time.time() - 10 * 86400,))
+    night = _at(19, 10)
+    if __import__("datetime").datetime.fromtimestamp(night).weekday() == 6:
+        night += 86400
+    assert clips.slot_kind("night", night) == "dreamreal"
+    job = clips.plan("dreamreal")
+    split = next(s for s in job["shots"] if s.get("split"))
+    assert split["split"]["art"].startswith("/blog/art/") and "Moon soup" in words(job)
+    assert "Reality: I built a" in words(job)
+
+
+def test_bedtime_stories_take_turns_and_the_forecast_is_for_mornings(monkeypatch):
+    night = _at(19, 10)
+    if __import__("datetime").datetime.fromtimestamp(night).weekday() == 6:
+        night += 86400
+    assert clips.slot_kind("night", night) == "night"
+    db.x("INSERT INTO clips(ts,kind,title,status,made_by) VALUES(?,?,?,?,?)",
+         (night - 2 * 86400, "night", "t", "ready", "night"))
+    assert clips.slot_kind("night", night) == "sleep"  # last bedtime story was "While you sleep"
+    db.x("INSERT INTO clips(ts,kind,title,status,made_by) VALUES(?,?,?,?,?)",
+         (night - 3600 * 20, "sleep", "t", "ready", "night"))
+    for d in range(10):  # the night after a bedtime story: another story, but never the morning forecast
+        assert clips.slot_kind("night", night + d * 60) not in ("night", "sleep", "weather")
+    for d in range(30):
+        assert clips.slot_kind("morning", _at(7, 5) + d * 86400) not in clips.NIGHT_ONLY
+
+
+def test_before_i_sleep_has_rain_and_soft_music():
+    job = clips.plan("sleep")
+    assert job["music"]["file"] == "lofi" and 0 < job["music"]["volume"] < 1
+    assert all(s.get("weather") == "rain" for s in job["shots"])
+    assert job["shots"][-1].get("asleep")
+    total = sum(s["dur"] for s in job["shots"])
+    args, graph = clips._audio_args(job["sounds"], total, job["music"])
+    assert "lofi.m4a" in " ".join(args) and "-ss" in args and "amix" in graph and graph.endswith("[aout]")
+    assert "amix" not in clips._audio_args(job["sounds"], total)[1]  # other clips: just his meadow
+
+
+def test_he_tries_a_new_hobby_each_time():
+    seen = set()
+    for _ in range(4):
+        job = clips.plan("try")
+        assert job["source"] not in seen  # one he hasn't filmed yet
+        seen.add(job["source"])
+        tries = [c["text"] for s in job["shots"] for c in s["captions"] if c["text"].startswith("Try ")]
+        assert len(tries) == 3 and any("❌" in t for t in tries)  # flops and all
+        db.x("INSERT INTO clips(ts,kind,title,status,source) VALUES(?,?,?,?,?)",
+             (time.time(), "try", "t", "ready", job["source"]))
+    assert "fishing" not in " ".join(seen)  # no pond, no fishing
+
+
+def test_a_mood_check_explains_his_lowest_bar():
+    b = vitals.load()
+    b.update(fullness=10, energy=80, social=70, fun=70, comfort=90, emotion="grumpy")
+    vitals.save(b)
+    job = clips.plan("mood")
+    meter = next(s for s in job["shots"] if s.get("bars"))
+    low = [i for i in meter["bars"]["items"] if i["low"]]
+    assert [i["label"] for i in low] == ["Tummy"]
+    assert "grumpy" in job["title"] and "tummy" in words(job).lower()
+    after = [s for s in job["shots"] if s.get("bars")][-1]["bars"]["items"]
+    tummy = next(i for i in after if i["label"] == "Tummy")
+    assert tummy["was"] < tummy["value"]  # he fixed it: the bar fills up
+
+
+def test_the_weather_report_shows_the_meadow_sky_and_his_outfit():
+    job = clips.plan("weather")
+    tv = next(p for s in job["shots"] for p in s.get("panels", []) if p["style"] == "tv")
+    assert tv["title"].startswith("Right now:") and "Later:" in " ".join(tv["lines"])
+    assert any("wearing" in c["text"] for s in job["shots"] for c in s["captions"])
