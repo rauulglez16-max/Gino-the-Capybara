@@ -709,7 +709,7 @@ def _story_week(c):
     wk = _week(c.now)
     if not wk["any"]:
         return "cute"
-    hi = _opener([18, 18.3], "My week in 30 seconds! ⏱️", mood="excited", weather=c.rain)
+    hi = _opener([15, 15.3], "My week in 30 seconds! ⏱️", mood="excited", weather=c.rain)
     zoom = {"dur": 3.0, "hour": [6, 30], "weather": c.rain, "speed": 3.0,
             "cam": {"around": "home", "from": [32, 17, -0.8], "to": [26, 13, 0.4]},
             "captions": [{"text": "Seven days… go! 🏃", "at": 0.2, "y": "bottom"}]}
@@ -737,9 +737,9 @@ def _story_week(c):
              f"🌙 {wk['dreams']} dream{'s' if wk['dreams'] != 1 else ''}" if wk["dreams"] else "",
              f"💛 Felt mostly {wk['feeling']}" if wk["feeling"] else "",
              f"✨ Found: {wk['found']}" if wk["found"] else ""]
-    card = _face(3.8, [19, 19.2], frm=[3.2, 0.6, 0.4], to=[2.8, 0.5, 0.25], mood="proud", weather=c.rain,
+    card = _face(3.8, [15.5, 15.7], frm=[3.2, 0.6, 0.4], to=[2.8, 0.5, 0.25], mood="proud", weather=c.rain,
                  panels=[_panel("My week", lines, "📅", 0.25, y="top")])
-    shots = [hi, zoom, *cuts, phew, card, _ending({**card, "hour": [19.2, 19.4]}, "See you next week! 👋",
+    shots = [hi, zoom, *cuts, phew, card, _ending({**card, "hour": [15.7, 15.9]}, "See you next week! 👋",
                                                     mood="happy")]
     said = ", ".join(ln.split(" ", 1)[1] for ln in lines[:3] if ln)
     text = (f"Gino's week in 30 seconds ⏱️ {said[:1].upper() + said[1:]}. "
