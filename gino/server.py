@@ -17,6 +17,7 @@ from . import (artstyle, brain, clips, config, db, dreams, inside, live, news, p
 log = logging.getLogger("gino")
 STATIC = config.ROOT / "gino" / "static"
 from . import recap  # noqa: E402  ("since your last visit")
+from . import review  # noqa: E402  (monthly review numbers)
 
 
 def shop_news(check: bool = True) -> bool:
@@ -130,6 +131,7 @@ app.include_router(artstyle.router)  # /blog/periods: his art periods, with draw
 app.include_router(live.router)  # /live: anyone can watch his 3D world, nobody can talk to him there
 app.include_router(stream.router)  # /stream: the picture his live TV stream shows (filmed by OBS or the server)
 app.include_router(whatsapp.router)  # WhatsApp webhook: only signed requests from Meta, only dad's number
+app.include_router(review.router)  # /api/review: month numbers for dad's monthly review (off until `gino review key`)
 
 
 def auth(request: Request):
