@@ -604,6 +604,20 @@ feeds about space, nature, animals and science (NASA, ScienceDaily, BBC Science,
 - It's free: the server reads the feeds, not Claude. Anything he does about it comes out of his normal daily budget.
 - Turn it off with `gino news off` (and back on with `gino news on`).
 
+## Gino's monthly review 📋
+
+At the end of every month Claude writes you a review of how Gino's month went. Most of it comes from his public
+pages, but the private numbers (what his thinking cost, his videos, shop sales, how busy the server is) need a
+**review key**. The key can only read numbers. It can't chat with Gino, change anything, or see your chats.
+
+1. Log in to the server (Step 2) and type: `gino review key`
+2. Copy the long key it shows you and give it to Claude in the project (Claude tells you where it goes).
+
+Other commands:
+- `gino review` shows this month's numbers right on the server (or `gino review 2026-11` for November).
+  You can copy and paste them to Claude too.
+- `gino review off` turns the key off. `gino review key` again makes a new one (the old one stops working).
+
 ## Your own web address 🌐
 
 Instead of `2-29-196-244.sslip.io`, Gino can live at a proper name like `ginothecapybara.com`. It costs about
