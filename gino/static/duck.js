@@ -119,7 +119,7 @@ export function createDuck({ scene, gino, G, ground, lite = false, roam = true }
     if (t > bubbleUntil && queue.length) { const l = queue.shift(); speaker = l.who; (l.who === 'duck' ? say : ginoSay).userData.say(l.text, l.who); bubbleUntil = t + 4 + Math.min(6, l.text.length / 18); (l.who === 'duck' ? ginoSay : say).visible = false; }
     if (t > bubbleUntil && speaker) { say.visible = ginoSay.visible = false; speaker = null; }
     for (const b of [say, ginoSay]) { if (!b.visible) continue; b.userData.pop = Math.max(0, (b.userData.pop || 0) - dt * 3); const k = 1 + Math.sin(b.userData.pop * Math.PI) * 0.12; b.scale.set(0.36 * k, 0.1125 * k, 1); }
-    group.getWorldPosition(v1); say.position.set(v1.x, v1.y + (riding ? 0.95 : 1.0), v1.z);
+    group.getWorldPosition(v1); say.position.set(v1.x, v1.y + (riding ? 1.45 : 1.0), v1.z);
     ginoSay.position.set(gino.position.x, gino.position.y + 2.5, gino.position.z);
     quack = Math.max(0, quack - dt);
 
