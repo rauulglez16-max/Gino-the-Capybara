@@ -581,9 +581,12 @@ async function renderVideos(P) {
       : `<div class="wait">${c.status === 'making' ? clipWait(c.progress || '') : c.status === 'failed' ? `😕 This one didn't work (${esc(c.error)})` : 'Video deleted to save space'}</div>`;
     const sent = c.tiktok_status ? `<div style="font-size:13px">📱 ${esc({sending: 'Sending to TikTok', sent: 'Sent to TikTok', posted: 'On TikTok', failed: 'TikTok: not sent'}[c.tiktok_status] || c.tiktok_status)}${c.tiktok_note ? ': ' + esc(c.tiktok_note) : ''}</div>` : '';
     const canSend = ready && tt.connected && !['sending', 'sent', 'posted'].includes(c.tiktok_status);
+    // drafts can't carry a caption (TikTok's rule), so a draft waiting in the inbox gets a big copy button
+    const inDrafts = ready && tt.mode !== 'direct' && ['sending', 'sent'].includes(c.tiktok_status);
     return `<div class="clip">${top}<strong>${esc(c.title)}</strong><div class="muted" style="font-size:12px">${when(c.ts)} · ${c.made_by === 'dad' ? 'you asked' : c.made_by === 'gino' ? 'Gino filmed it' : c.made_by === 'morning' ? '☀️ his morning video' : c.made_by === 'night' ? '🌙 his night video' : 'his daily video'}${c.polished ? (c.polished_by === 'server' ? ' · ✨ polished on the server' : ' · ✨ polished in FilmCraft') : c.polishing ? ' · ✨ polishing…' : ''}</div>`
       + `<div class="cap">${esc(c.caption)}</div>`
       + (ready ? `<div class="row"><a class="btn" href="${clipUrl(c.id, 1)}">⬇ Download</a><button class="ghost" data-copy="${c.id}">Copy caption</button>${canSend ? `<button data-tt="${c.id}">Send to TikTok</button>` : ''}</div>` : '') + sent
+      + (inDrafts ? `<div class="row"><button data-copy="${c.id}">📋 Copy caption for TikTok</button></div><div class="muted" style="font-size:12px">TikTok doesn't let apps put words on drafts. Copy it, then in TikTok tap the caption box and paste.</div>` : '')
       + (c.can_delete ? `<div class="row"><button class="ghost del" data-del="${c.id}" title="Delete this video for good">🗑 ${c.status === 'making' ? 'Cancel this video' : 'Delete'}</button></div>` : '') + `</div>`;
   };
   P.innerHTML = head + tbox + `<div class="clips">${d.clips.map(card).join('') || '<p class="muted">No videos yet.' + (d.on ? ' Make the first one!' : '') + '</p>'}</div>`;
@@ -615,8 +618,8 @@ async function tiktokDialog(c, tt, P) {
   }
   const toggle = (id, label, off) => `<label style="display:block;margin:4px 0;${off ? 'opacity:.5' : ''}"><input type="checkbox" id="${id}" ${off ? 'disabled' : ''} style="flex:none"> ${label}</label>`;
   $('#dlgBody').innerHTML = `<video src="${clipUrl(c.id)}" controls playsinline style="width:160px;aspect-ratio:9/16;border-radius:8px;background:#000;float:right;margin-left:12px"></video>`
-    + (info ? `<p>Posting as <b>${esc(info.nickname || info.username)}</b></p>` : '<p>It goes to your TikTok inbox as a draft. Open TikTok, turn on <b>AI-generated content</b> (in "More options"), and post it.</p>')
-    + `<p style="margin:6px 0 2px">Caption</p><textarea id="ttTitle" rows="5" style="width:100%;box-sizing:border-box;font:inherit;border-radius:10px;border:1px solid var(--line);padding:8px" ${info ? '' : 'disabled'}>${esc(c.caption)}</textarea>`
+    + (info ? `<p>Posting as <b>${esc(info.nickname || info.username)}</b></p>` : '<p>It goes to your TikTok inbox as a draft. TikTok doesn\'t let apps add words to drafts, so pressing the button below also <b>copies the caption</b> for you. In TikTok, tap the caption box and paste, turn on <b>AI-generated content</b> (in "More options"), and post it.</p>')
+    + `<p style="margin:6px 0 2px">Caption</p><textarea id="ttTitle" rows="5" style="width:100%;box-sizing:border-box;font:inherit;border-radius:10px;border:1px solid var(--line);padding:8px">${esc(c.caption)}</textarea>`
     + (info ? `<p style="margin:8px 0 2px">Who can see it?</p><select id="ttPrivacy"><option value="">Choose…</option>${info.privacy.map(p => `<option value="${p}">${esc(info.privacy_names[p])}</option>`).join('')}</select>`
       + toggle('ttComment', 'Allow comments', info.comment_disabled) + toggle('ttDuet', 'Allow Duet', info.duet_disabled) + toggle('ttStitch', 'Allow Stitch', info.stitch_disabled)
       + `<p class="muted" style="font-size:13px">It's labelled as AI-generated content. After you post, TikTok takes a few minutes to process it.</p>` : '')
@@ -628,6 +631,7 @@ async function tiktokDialog(c, tt, P) {
       allow_comment: !!$('#ttComment')?.checked, allow_duet: !!$('#ttDuet')?.checked, allow_stitch: !!$('#ttStitch')?.checked};
     if (info && !body.privacy) { $('#ttMsg').textContent = 'Choose who can see it first.'; return; }
     if (!body.consent) { $('#ttMsg').textContent = 'Tick the box to agree first.'; return; }
+    if (!info) { try { await navigator.clipboard.writeText(body.title); } catch { /* the Videos tab has a copy button too */ } }
     $('#ttGo').disabled = true; $('#ttMsg').textContent = 'Uploading…';
     try { $('#ttMsg').textContent = (await api(`/api/clips/${c.id}/tiktok`, {method: 'POST', body: JSON.stringify(body)})).message; }
     catch (e) { $('#ttMsg').textContent = why(e); $('#ttGo').disabled = false; }
