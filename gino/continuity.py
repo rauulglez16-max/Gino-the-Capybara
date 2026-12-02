@@ -9,6 +9,8 @@ Nothing here costs money: it only decides which bits of his own past Gino gets t
   into view, even if they are weeks old and would otherwise have scrolled away.
 - Every so often one older memory simply surfaces, the way memories do.
 - Projects (goals) show how long he's been at them and when he last worked on them.
+- When one theme has filled most of his week (Saturn, rings, benches...), he gets a gentle nudge to try something
+  else too, with a few sparks to pick from. Only a nudge: he stays free to carry on.
 """
 import random
 import re
@@ -105,6 +107,66 @@ def surfacing_memory(exclude: set[int], now: float | None = None) -> dict | None
     return rows[0] if rows else None
 
 
+# words that are just his everyday life, never "too much of one thing"
+EVERYDAY = set("""dad family friend friends duck ducks meadow home grass food eat eating snack snacks sleep sleeping
+nap napping mood feeling feelings morning evening night today life world love happy sad capybara pond""".split())
+# sparks for a fresh direction: small, doable things in his meadow or on the internet
+FRESH = ["learn a new song or make up a tune", "cook up a new snack recipe", "write a short poem or a tiny story",
+         "plant something and look after it", "watch the clouds or the weather and write down what you see",
+         "learn about an animal you know nothing about", "build something useful for your duck friend",
+         "draw a map of your meadow", "try a new art style or colours you never use", "invent a game",
+         "read about a faraway country and its food", "make a gift for someone", "learn a few words of a new language",
+         "study bugs, moss or mushrooms up close", "rearrange a corner of your home", "start a little collection",
+         "try a silly experiment and see what happens", "write a letter to your future self"]
+
+
+def week_theme(now: float | None = None) -> dict | None:
+    """The one theme that has filled his past week, if there is one: the word that turns up in at least 35% of
+    what he remembered (memory tags), made (creation titles) and built (new things in his world), at least 6
+    times, on at least 3 different days. None when his week was varied."""
+    now = now or time.time()
+    since = now - 7 * DAY
+    things = [(m["ts"], " ".join(topics(m["tags"].replace("'s", ""))))
+              for m in db.q("SELECT ts,tags FROM memories WHERE ts>? AND tags!=''", (since,))]
+    things += [(c["ts"], c["title"].replace("'s", ""))
+               for c in db.q("SELECT ts,title FROM creations WHERE ts>?", (since,))]
+    things += [(h["ts"], h["name"].replace("'s", ""))
+               for h in db.q("SELECT ts,name FROM habitat WHERE ts>?", (since,))]
+    if len(things) < 8:
+        return None
+    seen: dict[str, dict] = {}
+    for ts, text in things:
+        for w in _keywords(text) - EVERYDAY:
+            it = seen.setdefault(w, {"topic": w, "count": 0, "days": set()})
+            it["count"] += 1
+            it["days"].add(int(ts // DAY))
+    best = max(seen.values(), key=lambda i: (i["count"], len(i["days"])), default=None)
+    if not best or best["count"] < 6 or best["count"] < 0.35 * len(things) or len(best["days"]) < 3:
+        return None
+    # words that always come together (saturn + ring) are one theme
+    words = sorted(w for w, i in seen.items() if i["count"] == best["count"] and i["days"] == best["days"])[:2]
+    return {"topic": " and ".join(words), "words": words, "count": best["count"], "total": len(things),
+            "days": len(best["days"])}
+
+
+def variety_lines(now: float | None = None) -> str:
+    """A gentle nudge when one theme has filled his week, with a few sparks to choose from (the same all day)."""
+    now = now or time.time()
+    th = week_theme(now)
+    if not th:
+        return ""
+    rng = random.Random(int(now // DAY))
+    quiet = [t["topic"] for t in interests(now) if now - t["last"] > 4 * DAY and not any(w in t["topic"] for w in th["words"])]
+    sparks = ([f"go back to {quiet[0]}, which you haven't touched for a while"] if quiet else [])
+    sparks += rng.sample([f for f in FRESH if not any(w in f for w in th["words"])], 3 - len(sparks))
+    return ("\n## A gentle thought about variety\n"
+            f"Lately a lot of your days have been about {th['topic']}: it came up in {th['count']} of the "
+            f"{th['total']} things you remembered, made or built this past week, on {th['days']} different days. "
+            "That's lovely if it still makes your heart jump, and finishing a project you're in the middle of is "
+            "great too. But a curious mind likes fresh air: today might be a good day to try something different "
+            "or brand new. A few sparks, if you want one: " + "; ".join(sparks) + ". It's only a nudge: you choose.")
+
+
 def goal_line(g: dict, now: float | None = None) -> str:
     """'started 4 days ago, last worked on yesterday'"""
     now = now or time.time()
@@ -140,4 +202,7 @@ def context_lines(goals: list[dict], shown_ids: set[int], now: float | None = No
     m = surfacing_memory(shown_ids, now)
     if m:
         lines.append(f"\n## A memory surfaces\n- ({_ago(m['ts'], now)}) {m['text'][:300]}")
+    nudge = variety_lines(now)
+    if nudge:
+        lines.append(nudge)
     return "\n".join(lines)

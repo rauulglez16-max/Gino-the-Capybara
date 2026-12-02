@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import (artstyle, brain, clips, config, db, dreams, duck, inside, live, news, polish, public, roadmap, shop, stream,
+from . import (advent, artstyle, brain, clips, config, db, dreams, duck, inside, live, news, polish, public, roadmap, shop, stream,
                telegram, tiktok, timeline, vitals, welcome, whatsapp)
 
 log = logging.getLogger("gino")
@@ -74,6 +74,10 @@ async def life_loop():
                 shop_told = await asyncio.to_thread(shop_news, False)
         except Exception:
             log.exception("Checking the shop's sales failed; trying again later")
+        try:
+            advent.catch_up()  # a December evening with nothing on his advent row yet: his habit adds one
+        except Exception:
+            log.exception("The advent row check failed; trying again later")
         try:
             if duck.due():  # his duck friend has a short thought of his own (or answers Gino)
                 await asyncio.to_thread(duck.think)
@@ -183,6 +187,7 @@ def state():
         "art": [r["filename"] for r in db.q("SELECT filename FROM creations WHERE kind='svg' ORDER BY ts DESC LIMIT 6")],
         "news": {"today": news.today(brain.local_now()), "recent": news.recent(7)} if news.enabled() else None,
         "duck": duck.private_state(),
+        "advent": advent.public_state(brain.local_now()),
     }
 
 

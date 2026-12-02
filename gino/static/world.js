@@ -633,6 +633,7 @@ export function createWorld(container, tooltip, opts = {}) {
     for (const [id, o] of itemObjs) if (!seen.has(id)) { dropCarry(o, false); itemsGroup.remove(o); dispose(o); itemObjs.delete(id); }
     ponds = [...itemObjs.values()].filter(o => o.userData.kind === 'pond');
     decor?.place(s.habitat, ponds);
+    decor?.advent(s.advent);
     duckF?.update(s, ponds);
     regrass();
     hangArt();
