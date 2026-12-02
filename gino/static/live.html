@@ -261,7 +261,8 @@ const fmt = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(
 function showNow() {
   const s = state; if (!s) return;
   const act = world?.doing || s.activity, doing = s.thinking && !s.asleep ? `${act} (deep in thought)` : act;
-  const html = `<strong>Gino</strong> is ${esc(doing)}, feeling <b>${esc(s.emotion)}</b>`;
+  const dk = s.duck, duckLine = dk ? ` · 🦆 ${dk.name ? `<strong>${esc(dk.name)}</strong>` : 'his duck friend'} is ${esc(dk.doing)}` : '';
+  const html = `<strong>Gino</strong> is ${esc(doing)}, feeling <b>${esc(s.emotion)}</b>${duckLine}`;
   if ($('#now').innerHTML !== html) $('#now').innerHTML = html;
   moveMe(s);
 }

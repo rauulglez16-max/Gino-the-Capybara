@@ -604,6 +604,21 @@ feeds about space, nature, animals and science (NASA, ScienceDaily, BBC Science,
 - It's free: the server reads the feeds, not Claude. Anything he does about it comes out of his normal daily budget.
 - Turn it off with `gino news off` (and back on with `gino news on`).
 
+## Gino's duck friend 🦆
+
+A mallard duck lives by Gino's pond and keeps him company. Gino gives him his name.
+
+- In the 3D world the duck follows Gino about, swims in the pond with him, hops on his back, naps next to him and
+  comes to sit with him when Gino feels sad or lonely. Click him for a happy flap.
+- The duck has a small mind of his own: a few times a day he decides what he feels like doing and says something
+  short to Gino. Gino can talk back (and the duck answers a minute or two later), so they really chat. Their
+  newest lines show in speech bubbles on the live page, after the same privacy check as Gino's website.
+- Read everything they've said to each other on your page, under **About him** in Gino's book.
+- His thoughts use a small, cheap model (Claude Haiku) and are paid from the duck's own little allowance, never
+  from Gino's daily budget. It's usually about a penny a day; the most it can ever spend is $0.50 a day
+  (change it with `GINO_DUCK_DAILY_USD` in /etc/gino/gino.env).
+- Send him away for a while with `gino duck off` (and bring him back with `gino duck on`).
+
 ## Gino's monthly review 📋
 
 At the end of every month Claude writes you a review of how Gino's month went. Most of it comes from his public
