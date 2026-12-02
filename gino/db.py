@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS capsules (
   id INTEGER PRIMARY KEY, ts REAL NOT NULL, open_after REAL NOT NULL, creation_id INTEGER REFERENCES creations(id),
   favourite TEXT NOT NULL, prediction TEXT NOT NULL, letter TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL DEFAULT '{}',
   item_id INTEGER, opened REAL, reflection TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS duck_chat (id INTEGER PRIMARY KEY, ts REAL NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS spend_day ON spend(day);
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 """

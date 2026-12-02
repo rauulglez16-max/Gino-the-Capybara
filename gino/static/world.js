@@ -1,4 +1,4 @@
-// Gino's 3D world. three.js r186, WebGLRenderer + bloom. Mostly procedural; Gino and the trees, cottage, rocks and mountains are Blender models.
+// Gino's 3D world. three.js r186, WebGLRenderer + bloom. Mostly procedural; Gino, his duck friend and the trees, cottage, rocks and mountains are Blender models.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -12,6 +12,7 @@ import { seasonDecor, LOOKS } from './seasons.js';
 import { U, env, B, mat, geos, part, rng, windy, buildItem, buildGino, textSprite, waterMat as sharedWater, ripples } from './kit.js?v=3';   // ?v= makes phones that kept an old copy fetch the new one
 import { createMoods, feelingWords } from './moods.js?v=3';   // his feelings, shown in his body
 import * as RW from './realworld.js';
+import { createDuck } from './duck.js';
 
 // The Blender-made trees, cottage, rocks and mountains (realworld.js). Loaded once, before any world is built; if it
 // fails or takes too long, or ?oldworld is in the address, the world keeps its simple shapes.
@@ -328,6 +329,8 @@ export function createWorld(container, tooltip, opts = {}) {
     mushroom: ['sniff', 'sniffing the'], bush: ['sniff', 'sniffing the'], beehive: ['sniff', 'carefully sniffing the'], garden: ['graze', 'nibbling in the'], pumpkins: ['graze', 'nibbling at the'],
     fruit_tree: ['graze', 'munching under the'], tree: ['scratch', 'scratching his back on the'], pine: ['scratch', 'scratching his back on the'], rock: ['scratch', 'scratching his back on the'],
     well: ['look', 'peering into the'], board: ['look', 'admiring'], piano: ['dance', 'dancing by the'], swing: ['hops', 'bouncing around the'], fountain: ['hops', 'splashing about by the'] };
+  // his duck friend (duck.js): his own wishes come from the server, the moving about happens here
+  const duckF = env.noDuck ? null : createDuck({ scene, gino, G, ground: groundY, lite: env.lite, roam: R.on });
   const FREE = [['roll', 'rolling in the grass'], ['graze', 'grazing'], ['zoom', 'having the zoomies'], ['sit', 'sitting in the sun'], ['stretch', 'having a big stretch'], ['look', 'watching the birds'], ['hops', 'hopping about'], ['nap', 'dozing in the grass'], ['roll', 'rolling in the grass']];
   const BIG = { house: 2.0, tent: 1.7, fountain: 1.6, garden: 1.5, picnic: 1.4, windmill: 1.4, gallery: 1.4, bed: 1.3, piano: 1.3, pumpkins: 1.2, campfire: 1.2 };
   const any = a => a[Math.floor(Math.random() * a.length)];
@@ -632,6 +635,7 @@ export function createWorld(container, tooltip, opts = {}) {
     for (const [id, o] of itemObjs) if (!seen.has(id)) { dropCarry(o, false); itemsGroup.remove(o); dispose(o); itemObjs.delete(id); }
     ponds = [...itemObjs.values()].filter(o => o.userData.kind === 'pond');
     decor?.place(s.habitat, ponds);
+    duckF?.update(s, ponds);
     regrass();
     hangArt();
     anchor.set(cellX(s.pos[0]) + 1.0, 0, cellZ(s.pos[1]) + 1.0);
@@ -764,6 +768,7 @@ export function createWorld(container, tooltip, opts = {}) {
     G.zs.forEach((z, i) => { const k = (t * 0.35 + i / 3) % 1; z.visible = down || (c === 'nap' && a > 0.7); z.position.set(1.0 + k * 0.5, 1.5 + k * 1.3, 0); z.scale.setScalar(0.25 + k * 0.4); z.material.opacity = 1 - k; });
     G.hearts.forEach((h, i) => { const k = (t - heartT) / 1.6 - i * 0.08; h.visible = k > 0 && k < 1; if (h.visible) { h.position.set(Math.cos(i * 1.05) * (0.3 + k * 0.7), 1.6 + k * 1.6, Math.sin(i * 1.05) * (0.3 + k * 0.7)); h.scale.setScalar(0.3 + Math.sin(k * Math.PI) * 0.25); h.material.opacity = 1 - k * k; } });
     G.sync?.();   // copy the moves above onto the sculpted model's skeleton
+    duckF?.tick(t, dt, carry ? 'zoom' : walking && run ? 'zoom' : c);   // carrying or running: no passengers
     const ep = G.emote.userData.pop = Math.max(0, (G.emote.userData.pop || 0) - dt * 1.5);
     G.emote.visible = !!lastEmote; G.emote.position.y = 2.15 + Math.sin(t * 1.5) * 0.05 - 0.3 * sleepK + (carry?.o.userData.carried ? carry.h + 0.15 : 0); G.emote.scale.setScalar(0.6 + Math.sin(ep * Math.PI) * 0.35);
 
@@ -825,6 +830,8 @@ export function createWorld(container, tooltip, opts = {}) {
     ptr.set((ev.clientX - r.left) / r.width * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
     const gh = ray.intersectObject(gino, true).find(h => !h.object.isSprite), ih = ray.intersectObjects(itemsGroup.children, true)[0];
+    const dh = duckF && ray.intersectObject(duckF.group, true).find(h => !h.object.isSprite);
+    if (dh && (!gh || dh.distance < gh.distance) && (!ih || dh.distance < ih.distance)) return { duck: true, r };
     if (gh && (!ih || gh.distance < ih.distance)) return { gino: true, r };
     const bh = board && ray.intersectObject(board, true)[0];
     if (bh && (!ih || bh.distance < ih.distance)) return { board: true, piece: bh.object === boardFace ? boardHit(bh) : null, r };
@@ -845,10 +852,11 @@ export function createWorld(container, tooltip, opts = {}) {
     const nw = performance.now(); if (nw - hoverT < 60) return; hoverT = nw;
     const h = hit(ev); let text = '';
     if (h.gino) { const fw = state.asleep ? '' : feelingWords(moods.feeling); text = 'Gino' + (doing() ? ' · ' + doing() : '') + (fw ? ' · ' + fw : '') + (opts.petHint ?? ' (click to pet)'); }
+    else if (h.duck) text = duckF.label;
     else if (h.piece) text = `${h.piece.kind === 'dream' ? '🌙' : h.piece.img ? '🎨' : '📝'} “${h.piece.title}”, ${h.piece.kind === 'dream' ? 'a painting of a dream' : h.piece.img ? 'a drawing' : 'a ' + h.piece.kind} by Gino · click to ${h.piece.img ? 'look' : 'read'}`;
     else if (h.board) text = "📌 Gino's creations board";
     else if (h.item) text = `${h.item.emoji || ''} ${h.item.name}${h.item.description ? ' — ' + h.item.description : ''}${h.item.story && opts.onItem ? ' · 📖 click for its story' : ''}`;
-    tooltip.textContent = text; tooltip.style.display = text ? 'block' : 'none'; el.style.cursor = h.gino || h.piece || (h.item?.story && opts.onItem) ? 'pointer' : 'grab';
+    tooltip.textContent = text; tooltip.style.display = text ? 'block' : 'none'; el.style.cursor = h.gino || h.duck || h.piece || (h.item?.story && opts.onItem) ? 'pointer' : 'grab';
     tooltip.style.left = Math.min(h.r.width - 240, Math.max(8, ev.clientX - h.r.left + 14)) + 'px'; tooltip.style.top = (ev.clientY - h.r.top + 14) + 'px';
   });
   el.addEventListener('pointerleave', () => { tooltip.style.display = 'none'; });
@@ -857,6 +865,7 @@ export function createWorld(container, tooltip, opts = {}) {
     if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 6) return;
     const h = hit(ev);
     if (h.gino) { hop = 1; heartT = timer.getElapsed(); opts.onPet?.(); }
+    else if (h.duck) duckF.poke();
     else if (h.piece) opts.onPiece?.(h.piece);
     else if (h.item?.story) opts.onItem?.(h.item);
   });
@@ -883,7 +892,8 @@ export function createWorld(container, tooltip, opts = {}) {
     get feeling() { return state.asleep ? '' : feelingWords(moods.feeling); },   // e.g. 'his tummy is rumbling'
     get where() { return [gino.position.x / CELL + (GW - 1) / 2, gino.position.z / CELL + (GH - 1) / 2]; },   // where he is right now, in grid squares
     pet() { hop = 1; heartT = timer.getElapsed(); },
-    _debug: { scene, camera, controls, gino, roam: R, moods, get carry() { return carry && carry.phase; }, get queued() { return carries.length; }, cellPos: (gx, gy) => new THREE.Vector3(cellX(gx), groundY(cellX(gx), cellZ(gy)), cellZ(gy)), skip() { intro = 1; camera.position.copy(HOME); },
+    duck: duckF,
+    _debug: { scene, camera, controls, gino, roam: R, duck: duckF, moods, get carry() { return carry && carry.phase; }, get queued() { return carries.length; }, cellPos: (gx, gy) => new THREE.Vector3(cellX(gx), groundY(cellX(gx), cellZ(gy)), cellZ(gy)), skip() { intro = 1; camera.position.copy(HOME); },
       snap() { target.copy(anchor); gino.position.set(target.x, groundY(target.x, target.z), target.z); R.arrived = true; },
       // the clip maker directs Gino a little: where he stands, where he walks, what he does once he's there
       place(x, z, turn) { target.set(x, 0, z); gino.position.set(x, groundY(x, z), z); if (turn !== undefined) gino.rotation.y = turn; R.arrived = true; R.until = Infinity; },

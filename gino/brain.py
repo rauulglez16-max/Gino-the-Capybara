@@ -7,8 +7,8 @@ import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import (artstyle, budget, capsules, clips, config, continuity, db, dreams, inside, inventions, keepsakes, news,
-               public, shop, social, tools, vitals)
+from . import (artstyle, budget, capsules, clips, config, continuity, db, dreams, duck, inside, inventions, keepsakes,
+               news, public, shop, social, tools, vitals)
 
 log = logging.getLogger("gino.brain")
 mind_lock = threading.Lock()  # one thought at a time
@@ -119,7 +119,8 @@ def ago(ts: float) -> str:
 
 def spent_today() -> float:
     day = local_now().strftime("%Y-%m-%d")
-    r = db.q("SELECT COALESCE(SUM(usd),0) AS s FROM spend WHERE day=?", (day,))
+    # his duck friend thinks on his own small allowance, on top of Gino's budget (see duck.py)
+    r = db.q("SELECT COALESCE(SUM(usd),0) AS s FROM spend WHERE day=? AND purpose!='duck'", (day,))
     return float(r[0]["s"])
 
 
@@ -181,6 +182,8 @@ def context(body: dict, turn: bool = False) -> str:
                   capsules.context_lines(body) if turn else "", keepsakes.context_lines(chance=0.4 if turn else 0)):
         if extra:
             lines.append(extra)
+    if duck.enabled():
+        lines.append(duck.context_lines())
     if news.enabled():
         lines.append(news.context_lines(now))
     lines.append(public.context_lines())
@@ -481,6 +484,12 @@ def fake_turn(body: dict, fresh_dream: int | None = None) -> None:
     if not body["pantry"] or sum(body["pantry"].values()) < 3:
         _do(body, "forage")
     _fake_life(body)
+    if duck.enabled():  # his duck friend: name him, and chat now and then
+        if not duck.name():
+            _do(body, "name_duck", name="Pancake", why="He's round and golden-brown on the front, like breakfast.")
+        elif random.random() < 0.4:
+            _do(body, "talk_to_duck", text=random.choice(["Fancy a swim?", "Hop on, I'm going for a wander.",
+                                                         "What's the best snack you've ever found?"]))
     choice = random.choice(["build", "create", "journal", "goal", "message"])
     n_items = len(db.q("SELECT id FROM habitat"))
     if choice == "build" or n_items < 3:

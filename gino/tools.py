@@ -2,7 +2,7 @@
 import re
 import time
 
-from . import (artstyle, capsules, clips, config, db, dreams, inside, inventions, news, public, shop, social,
+from . import (artstyle, capsules, clips, config, db, dreams, duck, inside, inventions, news, public, shop, social,
                telegram, vitals, whatsapp)
 
 GRID_W, GRID_H = 16, 10
@@ -194,6 +194,16 @@ SHOP_TOOLS = [
     _t("shop_unlist", "Take something out of your shop.", {"item_id": I}, ["item_id"]),
 ]
 
+DUCK_TOOLS = [
+    _t("talk_to_duck", "Say something to your duck friend: a question, a joke, an invitation to swim, how you feel. "
+       "He's a duck, so keep it short and simple. He answers in a minute or two (you'll hear it next turn). Visitors "
+       "watching your meadow can see what you two say, so the same privacy rules as your website apply: never "
+       "mention your dad, your chats with him, keys or passwords.",
+       {"text": {**S, "description": "What you say to him, one or two sentences"}}, ["text"]),
+    _t("name_duck", "Give your duck friend his name. You only do this once, so choose one you really like.",
+       {"name": S, "why": {**S, "description": "Why this name (optional)"}}, ["name"]),
+]
+
 SERVER_TOOLS = [
     {"type": "web_search_20260209", "name": "web_search", "max_uses": 3},
     {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 3, "max_content_tokens": 8000},
@@ -204,6 +214,7 @@ def all_tools() -> list[dict]:
     return ([t for t in TOOLS if t["name"] != "ponder_news" or news.enabled()]
             + ([SOCIAL_TOOL] if social.configured() else []) + ([CLIP_TOOL] if clips.available() else [])
             + (SHOP_TOOLS if shop.configured() else [])
+            + ([t for t in DUCK_TOOLS if t["name"] != "name_duck" or not duck.name()] if duck.enabled() else [])
             + (SERVER_TOOLS if config.WEB_ACCESS else []))
 
 
@@ -340,6 +351,10 @@ def run(name: str, a: dict, body: dict) -> str:
         return capsules.seal(body, a)
     if name == "open_time_capsule":
         return capsules.open_capsule(body, a)
+    if name == "talk_to_duck":
+        return duck.gino_says(str(a.get("text", "")))
+    if name == "name_duck":
+        return duck.name_him(str(a.get("name", "")), str(a.get("why", "")))
     if name == "ponder_news":
         from .brain import local_now
         return news.ponder(body, a, local_now())

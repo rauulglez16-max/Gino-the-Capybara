@@ -57,6 +57,13 @@ DREAM_MIN_SLEEP_HOURS = _f("GINO_DREAM_MIN_SLEEP_HOURS", 2.0)
 NEWS_ON = os.environ.get("GINO_NEWS", "1") == "1"
 NEWS_FEEDS = os.environ.get("GINO_NEWS_FEEDS", "")  # optional comma-separated https:// feed addresses
 
+# His duck friend: a mallard by the pond with a small, cheap mind of his own (gino/duck.py). He thinks a few times a
+# day and chats with Gino, paid from his own small allowance ON TOP of Gino's budget (about a penny a day in practice).
+DUCK_ON = os.environ.get("GINO_DUCK", "1") == "1"
+DUCK_MODEL = os.environ.get("GINO_DUCK_MODEL", "claude-haiku-5-5")
+DUCK_THOUGHTS_PER_DAY = max(1, int(_f("GINO_DUCK_THOUGHTS_PER_DAY", 8)))  # his own thoughts; answers to Gino are extra
+DUCK_DAILY_USD = _f("GINO_DUCK_DAILY_USD", 0.5)
+
 # Who is who
 DAD_NAME = os.environ.get("GINO_DAD_NAME", "Raul")
 # Extra words that must never appear on anything public: family names, your town, workplace, pets...

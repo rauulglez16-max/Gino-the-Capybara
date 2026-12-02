@@ -100,7 +100,8 @@ _waiting_lock = threading.Lock()
 
 
 def leave(kind: str, food: str = "") -> None:
-    """Dad petted Gino ('pet') or left him food ('gift'). Kept until settle() hands it to Gino."""
+    """Dad petted Gino ('pet') or left him food ('gift'), or his duck said something to him ('duck'). Kept until
+    settle() hands it to Gino."""
     with _waiting_lock:
         waiting = db.get("dad_waiting", []) or []
         waiting.append({"kind": kind, "food": food, "ts": time.time()})
@@ -119,6 +120,9 @@ def settle(s: dict) -> dict:
             s.setdefault("pantry", {})
             s["pantry"][w["food"]] = s["pantry"].get(w["food"], 0) + 1
             s["social"] = clamp(s["social"] + 3)
+        elif w.get("kind") == "duck" and w.get("ts", 0) - s.get("last_duck", 0) > PET_EVERY:   # his duck friend
+            s["social"] = clamp(s["social"] + 4)
+            s["last_duck"] = w.get("ts", time.time())
         elif w.get("kind") == "pet" and w.get("ts", 0) - s.get("last_pet", 0) > PET_EVERY:
             s["social"] = clamp(s["social"] + 4)
             s["last_pet"] = w.get("ts", time.time())

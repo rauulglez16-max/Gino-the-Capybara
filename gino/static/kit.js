@@ -5,7 +5,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 export const U = { time: { value: 0 } };           // shared shader clock
 export const env = { season: 'summer', art: [], artKey: '', lite: false,
   oldGino: typeof location !== 'undefined' && /[?&]oldgino\b/.test(location.search),   // ?oldgino shows the simple shapes model
-  oldWorld: typeof location !== 'undefined' && /[?&]oldworld\b/.test(location.search) };   // ?oldworld: simple shapes for trees, cottage, rocks, mountains
+  oldWorld: typeof location !== 'undefined' && /[?&]oldworld\b/.test(location.search),   // ?oldworld: simple shapes for trees, cottage, rocks, mountains
+  noDuck: typeof location !== 'undefined' && /[?&]noduck\b/.test(location.search) };   // ?noduck hides his duck friend   // ?oldworld: simple shapes for trees, cottage, rocks, mountains
 
 const mats = new Map();
 export function mat(color, extra = {}) {
@@ -624,7 +625,7 @@ async function realGino(g) {
     const need = ['neck', 'head', 'arm.L', 'arm.R', 'forearm.L', 'forearm.R', 'hand.L', 'hand.R', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'ear.L', 'ear.R', 'lid.L', 'lid.R'];
     if (!skin || need.some(n => !bone(n))) throw new Error('model is missing parts');
     // hide the old shapes (they still catch clicks, which is handy), keep the orange hat, sprites and puppet groups
-    G.body.traverse(o => { if (o.isMesh && !o.isSprite) { o.visible = false; delete o.userData.shell; } });
+    G.body.traverse(o => { if (o.isMesh && !o.isSprite && !o.userData.isDuck) { o.visible = false; delete o.userData.shell; } });
     G.body.add(model); model.updateMatrixWorld(true);
     // fur: dotted hair tips stacked in shells over the skin, bent by the same skeleton; vertex colour R = how long the fur is there
     const base = skin.material, dots = furDots().clone(); dots.repeat.set(14, 14); dots.needsUpdate = true;
