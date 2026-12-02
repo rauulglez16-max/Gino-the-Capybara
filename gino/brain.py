@@ -7,8 +7,8 @@ import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import (artstyle, budget, capsules, clips, config, continuity, db, dreams, duck, inside, inventions, keepsakes,
-               mastery, news, public, shop, social, tools, vitals)
+from . import (artstyle, budget, buildings, capsules, clips, comic, config, continuity, db, dreams, duck, inside, inventions,
+               keepsakes, mastery, museum, news, public, shop, social, tools, vitals)
 
 log = logging.getLogger("gino.brain")
 mind_lock = threading.Lock()  # one thought at a time
@@ -185,6 +185,10 @@ def context(body: dict, turn: bool = False) -> str:
                   capsules.context_lines(body) if turn else "", keepsakes.context_lines(chance=0.4 if turn else 0)):
         if extra:
             lines.append(extra)
+    lines.append(museum.context_lines())
+    lines.append(buildings.context_lines())
+    if turn:
+        lines.append(comic.context_lines(now))
     if duck.enabled():
         lines.append(duck.context_lines())
     if news.enabled():

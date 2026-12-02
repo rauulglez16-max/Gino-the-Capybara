@@ -11,8 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import (artstyle, brain, clips, config, db, dreams, duck, inside, live, news, polish, public, roadmap, shop, stream,
-               telegram, tiktok, timeline, vitals, welcome, whatsapp)
+from . import (artstyle, brain, clips, comic, config, db, dreams, duck, inside, live, museum, news, polish, public, roadmap,
+               shop, stream, telegram, tiktok, timeline, vitals, welcome, whatsapp)
 
 log = logging.getLogger("gino")
 STATIC = config.ROOT / "gino" / "static"
@@ -135,6 +135,8 @@ class FreshStatic(StaticFiles):
 app.mount("/static", FreshStatic(directory=STATIC), name="static")
 app.include_router(welcome.router)  # /: the welcome page that introduces Gino to everyone
 app.include_router(timeline.router)  # /timeline: Gino's story so far, from gino/timeline.json
+app.include_router(museum.router)  # /museum: the drawings Gino chose to hang, with the cards he wrote
+app.include_router(comic.router)  # /comic: the comic strip Gino draws every week
 app.include_router(roadmap.router)  # /roadmap: what's coming next for Gino, from gino/roadmap.json
 app.include_router(inside.router)  # /mind: inside Gino's head, filtered like his website
 app.include_router(public.router)  # Gino's public website at /blog: no password, only what he chose to publish
