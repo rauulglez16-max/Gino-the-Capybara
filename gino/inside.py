@@ -8,6 +8,7 @@ What the page shows (everything goes through public.check() first, the same filt
 - On his mind: the projects and dream inventions he's in the middle of.
 - What he's into: his lasting interests, each on a ladder from Curious to Hobby to Loves it to Mastered.
 - What he's getting better at: how many goes he has had at each skill, and how practised that makes him.
+- What he wants to learn next: each time he masters something, the new skills he picks to train for (mastery.py).
 - Who he's becoming: how he started, the lines he has added about himself, and the lessons his memories taught him.
 - What he read lately: pages he read on the internet (title and website only, never a link).
 
@@ -52,7 +53,7 @@ TOOL_PART = {
     "feel": "feelings", "think": "feelings",
     "remember": "memory", "recall": "memory", "write_journal": "memory", "open_time_capsule": "memory",
     "seal_time_capsule": "memory",
-    "set_goal": "wants", "update_goal": "wants", "update_self": "wants",
+    "set_goal": "wants", "update_goal": "wants", "update_self": "wants", "suggest_next_skills": "wants",
     "create": "making", "build": "making", "restyle_item": "making", "move_item": "making",
     "work_on_invention": "making", "art_period": "making", "remove_item": "making",
     "ponder_news": "curious", "web": "curious",
@@ -376,7 +377,7 @@ def practice() -> list[dict]:
         if n:
             level = 1 - 0.5 ** (n / 12)
             word = ("just starting" if level < .25 else "getting there" if level < .5 else "good at it"
-                    if level < .8 else "a natural")
+                    if level < .8 else "mastered 🏅")
             out.append({"label": label, "n": n, "level": level, "word": word})
     out.sort(key=lambda s: s["n"], reverse=True)
     return out
@@ -412,7 +413,7 @@ def loop_step(body: dict, thinking: bool, now: float) -> str:
 
 
 def state() -> dict:
-    from . import live
+    from . import live, mastery
     from .brain import mind_lock
     now = time.time()
     body = vitals.load()
@@ -425,6 +426,7 @@ def state() -> dict:
         "mind": on_his_mind(now),
         "into": into(),
         "skills": practice(),
+        "next": mastery.page_items(),
         "lines": [{"text": t, "when": time.strftime("%d %b", time.localtime(x["ts"]))}
                   for x in b["lines"] if (t := _clean(x["text"], 120))][-8:],
         "lessons": [{"text": t, "n": x["n"]} for x in b["lessons"] if (t := _clean(x["text"], 100))],
@@ -517,6 +519,9 @@ CSS_EXTRA = """
 .note h3{margin:0 0 6px;font-size:20px}
 .note p{margin:0;font-size:15px;line-height:1.45}
 .note small{display:block;margin-top:10px;font-family:Caveat,cursive;font-size:21px;color:#a0481d}
+.nexts ul{margin:4px 0 0;padding-left:18px;font-size:15px;line-height:1.45}
+.nexts li{margin:0 0 6px}
+.nexts li b{display:block}
 .hob{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
 .hob .card{display:flex;flex-direction:column}
 .hob .card h3{margin:12px 0 4px}
@@ -642,6 +647,20 @@ grows: Curious, Hobby, Loves it, Mastered.</p>""")
             for i, k in enumerate(s["skills"])) + "</div>")
     else:
         o.append('<p class="empty">He hasn\'t had a go at anything yet.</p>')
+    o.append("""</section><section class="sec"><p class="kick hand">🏅 mastered it, what's next?</p>
+<h2>What he wants to learn next</h2><p class="sub">Every time Gino masters something, he thinks up new skills he could
+train for. He picks them himself, and starts one whenever it calls to him.</p>""")
+    if s["next"]:
+        o.append('<div class="notes nexts">')
+        for x in s["next"]:
+            picks = ("<ul>" + "".join(f'<li><b>{E(k["skill"])}</b>{E(k["why"])}</li>'
+                                      for k in x["skills"]) + "</ul>") if x["skills"] else \
+                '<p>Thinking about what to learn next…</p>'
+            o.append(f'<div class="note rv"><h3>{E(x["emoji"])} Mastered: {E(x["mastered"])}</h3>{picks}'
+                     f'<small>{E(x["when"])}</small></div>')
+        o.append("</div>")
+    else:
+        o.append('<p class="empty">Nothing mastered yet. When he gets there, his next ideas will show up here.</p>')
     o.append("""</section><section class="sec"><p class="kick hand">🪞 slowly becoming himself</p><h2>Who he's becoming</h2>
 <p class="sub">Gino started with a few words about who he is. Each night, while he sleeps, he looks back on his days
 and writes down what he has learned about himself.</p><div class="two"><div class="card sheet rv">

@@ -8,7 +8,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from . import (artstyle, budget, capsules, clips, config, continuity, db, dreams, duck, inside, inventions, keepsakes,
-               news, public, shop, social, tools, vitals)
+               mastery, news, public, shop, social, tools, vitals)
 
 log = logging.getLogger("gino.brain")
 mind_lock = threading.Lock()  # one thought at a time
@@ -183,6 +183,9 @@ def context(body: dict, turn: bool = False) -> str:
     becoming = inside.context_lines()
     if becoming:
         lines.append(becoming)
+    learning = mastery.context_lines()
+    if learning:
+        lines.append(learning)
     if journal:
         lines.append("\n## Your last diary entries\n" + "\n".join(f"- ({ago(j['ts'])}) {j['text'][:600]}"
                                                                  for j in journal))
@@ -392,6 +395,10 @@ def take_turn() -> None:
                 news.refresh(local_now())
             except Exception:  # no newspaper today is fine
                 log.exception("couldn't read the news")
+        try:
+            mastery.check()  # anything newly mastered? close its learning goals and ask what's next
+        except Exception:
+            log.exception("couldn't check what he has mastered")
         fresh = body.get("fresh_dream")
         waking = ("\n\n" + dreams.waking_lines(fresh)) if fresh else ""
         prompt = (context(body, turn=True) + waking + "\n\n---\nIt's your turn. Nobody is asking anything of you. "
@@ -497,6 +504,10 @@ def fake_turn(body: dict, fresh_dream: int | None = None) -> None:
     if not body["pantry"] or sum(body["pantry"].values()) < 3:
         _do(body, "forage")
     _fake_life(body)
+    for w in mastery.load()["waiting"][:1]:  # the practice brain's picks after mastering something
+        _do(body, "suggest_next_skills", mastered=w["name"], skills=[
+            {"skill": f"Teaching myself a new trick with {w['name']}", "why": "I want to go further."},
+            {"skill": "Making music on a reed flute", "why": "Something completely new."}])
     if duck.enabled():  # his duck friend: name him, and chat now and then
         if not duck.name():
             _do(body, "name_duck", name="Pancake", why="He's round and golden-brown on the front, like breakfast.")
