@@ -50,6 +50,7 @@ async def life_loop():
     """Gino's heartbeat: keeps his body ticking and gives him turns when he wants them."""
     await asyncio.sleep(2)
     last_shop, shop_told = 0.0, True
+    last_tiktok = 0.0
     while True:
         try:
             await asyncio.to_thread(clips.maybe_auto)  # his morning and night videos, filmed in the background
@@ -59,6 +60,12 @@ async def life_loop():
             await asyncio.to_thread(polish.maybe_polish)  # the finishing touch for new videos (see gino polish)
         except Exception:
             log.exception("Polishing a video failed; trying again later")
+        try:
+            if time.time() - last_tiktok > 600:  # videos a restart kept from reaching TikTok go now
+                last_tiktok = time.time()
+                await asyncio.to_thread(tiktok.catch_up)
+        except Exception:
+            log.exception("Catching up on TikTok sends failed; trying again later")
         try:
             if time.time() - last_shop > 600 and not brain.mind_lock.locked():
                 last_shop = time.time()
