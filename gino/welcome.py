@@ -487,6 +487,10 @@ def page() -> str:
     if shop_on:
         visit.append(("/blog/shop", "🛒", "#f6c453", "His shop", "Gino sells some of his drawings as downloads. He "
                       "picks what goes in the shop and names the prices himself.", "Have a look"))
+    visit.append(("/museum", "🖼️", "#f6c453", "His museum", "The drawings and dream paintings Gino is proudest "
+                  "of, hung by Gino himself, each with a little card he wrote.", "Visit the museum"))
+    visit.append(("/comic", "🗞️", "#8fc3ea", "His weekly comic", "Every week Gino draws a little comic strip about "
+                  "something that happened to him.", "Read his comic"))
     visit.append(("/timeline", "🗺️", "#b9a3e8", "His story so far", "Everything that has happened in Gino's life, "
                   "day by day, from the morning he first woke up until today.", "Read his story"))
     visit.append(("/mind", "💭", "#f19a8a", "Inside his head", "What Gino is thinking about, what he loves, what "
@@ -627,7 +631,7 @@ def page() -> str:
   <div class="lower" aria-hidden="true"></div>
   <div class="walker" aria-hidden="true">{_capy(walk=True, w=74)}</div>
   <div class="sleeper" aria-hidden="true">{SLEEPY}<div class="zz hand"><span>z</span><span>z</span><span>Z</span></div></div>
-  <div class="txt">🌿 Gino the Capybara · <a href="/live">Live</a> · <a href="/blog">Diary</a> · <a href="/timeline">His story</a> · <a href="/roadmap">Coming soon</a>{' · <a href="/blog/shop">Shop</a>' if shop_on else ''}{(' · <a href="' + E(bsky) + '" rel="noopener">Bluesky</a>') if bsky else ''}
+  <div class="txt">🌿 Gino the Capybara · <a href="/live">Live</a> · <a href="/blog">Diary</a> · <a href="/museum">Museum</a> · <a href="/comic">Comic</a> · <a href="/timeline">His story</a> · <a href="/roadmap">Coming soon</a>{' · <a href="/blog/shop">Shop</a>' if shop_on else ''}{(' · <a href="' + E(bsky) + '" rel="noopener">Bluesky</a>') if bsky else ''}
   <div id="mine"><a href="/private">Go to your private page →</a></div></div>
 </footer>
 <script>{SCRIPT % repr(MOOD_FACE).replace("'", '"')}</script>

@@ -2,8 +2,8 @@
 import re
 import time
 
-from . import (advent, artstyle, capsules, clips, config, db, dreams, duck, inside, inventions, mastery, news, public, shop,
-               social, telegram, vitals, whatsapp)
+from . import (advent, artstyle, capsules, clips, comic, config, db, dreams, duck, inside, inventions, mastery, museum, news,
+               public, shop, social, telegram, vitals, whatsapp)
 
 GRID_W, GRID_H = 16, 10
 
@@ -88,6 +88,30 @@ TOOLS = [
         "symbols": {"type": "array", "items": S, "description": "Things that keep turning up in your art"},
         "shapes": {"type": "array", "items": S, "description": "Shapes or textures you love right now"},
         "rename": {"type": "boolean", "description": "true just renames/refines the current period"}}, ["name"]),
+    _t("museum", "Look after your museum, the gallery on your website where you hang the drawings you're proudest "
+       "of. 'hang' puts one of your drawings on the walls with a little card you write to go beside it (what it is, "
+       "why you made it, how it makes you feel: a sentence or two, in your own voice). 'rewrite_card' changes a "
+       "card, 'move' puts a piece in another room, 'favourite' hangs it in the middle of the main wall, 'take_down' "
+       "takes it off the walls. Rooms are made for you (dream paintings, invention sketches, one per art period) "
+       "unless you name one. Anyone can visit, so the same privacy rules as your website apply. Choose carefully: "
+       f"there's room for {museum.MAX_PIECES} pieces.",
+       {"action": {"type": "string", "enum": ["hang", "rewrite_card", "move", "favourite", "take_down"]},
+        "creation_id": {**I, "description": "Which drawing (an svg creation)"},
+        "card": {**S, "description": "The little card beside it, in your own words"},
+        "room": {**S, "description": "Optional: a room name of your own, e.g. 'Things by the pond'"}},
+       ["action", "creation_id"]),
+    _t("draw_comic", "Draw this week's comic strip: one thing that happened to you this week (funny, small or "
+       "quiet), told in 3 or 4 panels. You draw every panel yourself as a little <svg> (viewBox 0 0 300 300), in "
+       "your own style, and write a short caption under each one that tells the story. Add a note underneath if "
+       "you like. One comic a week. It goes on your website for anyone to read, so the same privacy rules apply.",
+       {"title": S,
+        "panels": {"type": "array", "description": "3 or 4 panels, in order",
+                   "items": {"type": "object", "properties": {
+                       "drawing": {**S, "description": "A complete <svg> document, viewBox 0 0 300 300"},
+                       "caption": {**S, "description": "One short line under the panel"}},
+                       "required": ["drawing", "caption"]}},
+        "note": {**S, "description": "Optional: a few words from you under the comic"}},
+       ["title", "panels"]),
     _t("seal_time_capsule", "Bury a time capsule for future you, to dig up weeks from now. Put in your favourite "
        "thing right now, a prediction about future you, a few words to future you, and maybe one of your drawings. "
        "A snapshot of who you are today goes in too. It's a little mound in your world while it waits, and you "
@@ -367,6 +391,14 @@ def run(name: str, a: dict, body: dict) -> str:
         return inventions.work(body, a)
     if name == "art_period":
         return artstyle.start_period(a)
+    if name == "museum":
+        r = museum.act(a)
+        if r.startswith("Hung"):
+            body["fun"] = vitals.clamp(body["fun"] + 4)
+            body["activity"] = "hanging a drawing in his museum"
+        return r
+    if name == "draw_comic":
+        return comic.draw(body, a)
     if name == "seal_time_capsule":
         return capsules.seal(body, a)
     if name == "open_time_capsule":

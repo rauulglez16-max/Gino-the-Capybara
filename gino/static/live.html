@@ -326,6 +326,8 @@ try {
     onFollow: v => { follow = v; $('#followBtn').textContent = v ? 'Free camera' : 'Follow Gino'; },
     onPiece: p => openPiece(p),
     onItem: it => openKeepsake(it),
+    onBuilding: key => { if (key === 'museum') location.href = '/museum'; },
+    buildProgress: new URLSearchParams(location.search).get('build'),   // ?build=0.5 shows a building site half done (a preview, just for you)
   });
   world.update(state); wallKey = null; mapKey = ''; drawWall(state); drawMap(state); world.setFollow(true); window.ginoWorld = world;
   $('#followBtn').onclick = () => { follow = !follow; world.setFollow(follow); $('#followBtn').textContent = follow ? 'Free camera' : 'Follow Gino'; };

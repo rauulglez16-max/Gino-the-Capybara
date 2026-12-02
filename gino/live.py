@@ -13,7 +13,7 @@ import time
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import advent, config, db, duck, keepsakes, public, vitals
+from . import advent, buildings, config, db, duck, keepsakes, public, vitals
 
 router = APIRouter()
 STATIC = config.ROOT / "gino" / "static"
@@ -141,6 +141,7 @@ def build() -> dict:
         "board": _board(),
         "advent": advent.public_state(local),   # his advent row: one Christmas thing a day, 1-25 December
         "duck": duck.public_state(),   # his duck friend: what he's doing, and a fresh line if it's fine for everyone
+        "buildings": buildings.public_state(now),   # building sites: the beaver builders put up new places over real days
     }
 
 

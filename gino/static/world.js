@@ -26,6 +26,13 @@ const smooth = (a, b, v) => THREE.MathUtils.smoothstep(v, a, b);
 const C = h => new THREE.Color(h);
 
 // ---------------------------------------------------------------- land shape
+// Flat plots in the meadow for buildings the beaver builders put up (gino/buildings.py, construction.js). Each faces
+// his home (rot); rx/rz is the levelled patch, and no grass or flowers grow on it.
+export const PLOTS = {
+  museum: { x: 22, z: 0, rx: 9, rz: 10.5, h: 0.45, rot: -Math.PI / 2 },
+};
+function plotD(p, x, z) { return Math.hypot((x - p.x) / p.rx, (z - p.z) / p.rz); }
+const onPlot = (x, z, k = 0.68) => Object.values(PLOTS).some(p => plotD(p, x, z) < k);
 function lakeK(x, z) { return 1 - smooth(LAKE.r * 0.72, LAKE.r, Math.hypot((x - LAKE.x) * 0.8, z - LAKE.z)); }
 export function groundY(x, z) {
   const dx = Math.max(0, Math.abs(x) - GW), dz = Math.max(0, Math.abs(z) - GH);
@@ -34,7 +41,9 @@ export function groundY(x, z) {
   const hills = Math.sin(x * 0.21) * Math.cos(z * 0.17) * 0.9 + Math.sin(x * 0.07 + 1.3) * Math.sin(z * 0.09 + 0.4) * 2.4 + Math.sin(x * 0.031 + 2) * Math.cos(z * 0.027) * 6 * far;
   const land = hills * (0.1 + e * 1.7) + e * 2.4 + far * 5;
   const k = lakeK(x, z);
-  return land * (1 - k) + (-1.9) * k;
+  let y = land * (1 - k) + (-1.9) * k;
+  for (const p of Object.values(PLOTS)) { const f = 1 - smooth(0.8, 1.3, plotD(p, x, z)); if (f > 0) y = y * (1 - f) + p.h * f; }   // building plots are levelled
+  return y;
 }
 
 const SEASON = {
@@ -193,7 +202,7 @@ export function createWorld(container, tooltip, opts = {}) {
   const blades = new Float32Array(N * 5), bladeCol = new Float32Array(N * 3), tint = new THREE.Color(); let nb = 0;
   for (let i = 0; i < N * 4 && nb < N; i++) {
     const near = i % 5 !== 0, x = (r0() - 0.5) * (near ? 84 : 170), z = (r0() - 0.5) * (near ? 68 : 170), y = groundY(x, z);
-    if (lakeK(x, z) > 0.04 || y > 9) continue;
+    if (lakeK(x, z) > 0.04 || y > 9 || onPlot(x, z)) continue;
     const yk = yardK(x, z), clump = 0.55 + 0.45 * Math.sin(x * 0.9 + Math.sin(z * 0.7) * 2) * Math.sin(z * 0.8);   // tufts and thinner patches
     if (r0() > (0.35 + clump * 0.65) * (1 - yk * 0.35)) continue;
     const wild = smooth(1, 12, yardD(x, z));                                  // taller the further from home
@@ -260,7 +269,7 @@ export function createWorld(container, tooltip, opts = {}) {
   if (S.flowers) {
     const fl = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 6).scale(1, 0.7, 1).translate(0, 0.5, 0), windy(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), 'sway', 0.3), S.flowers);
     const fc = ['#f27ca0', '#f6c833', '#ffffff', '#b78cf0', '#f2603d', '#7ab8f5']; let k = 0;
-    for (let i = 0; i < S.flowers * 3 && k < S.flowers; i++) { const x = (r0() - 0.5) * 90, z = (r0() - 0.5) * 80; if (lakeK(x, z) > 0.05 || groundY(x, z) > 8) continue; dummy.position.set(x, groundY(x, z), z); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(0.7 + r0() * 0.8); dummy.updateMatrix(); fl.setMatrixAt(k, dummy.matrix); fl.setColorAt(k, c.set(fc[Math.floor(r0() * fc.length)])); k++; }
+    for (let i = 0; i < S.flowers * 3 && k < S.flowers; i++) { const x = (r0() - 0.5) * 90, z = (r0() - 0.5) * 80; if (lakeK(x, z) > 0.05 || groundY(x, z) > 8 || onPlot(x, z, 0.75)) continue; dummy.position.set(x, groundY(x, z), z); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(0.7 + r0() * 0.8); dummy.updateMatrix(); fl.setMatrixAt(k, dummy.matrix); fl.setColorAt(k, c.set(fc[Math.floor(r0() * fc.length)])); k++; }
     fl.count = k; fl.instanceColor.needsUpdate = true; scene.add(fl);
   }
   for (let i = 0; i < 150; i++) {
@@ -614,6 +623,33 @@ export function createWorld(container, tooltip, opts = {}) {
     return 0;
   }
 
+  // ---------------------------------------------------------------- building sites: the beavers put up new places over real days
+  const sites = new Map(); let siteKit = null;
+  const loadSiteKit = () => siteKit ??= Promise.all([import('./construction.js'), (async () => {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const g = await new GLTFLoader().loadAsync('/static/models/beavers.glb'); g.scene.traverse(n => { if (n.isMesh) n.material.vertexColors = true; }); return g.scene;
+  })()]).catch(e => { console.warn('building site not loaded', e); return null; });
+  const forcedP = opts.buildProgress == null || opts.buildProgress === '' || !Number.isFinite(+opts.buildProgress) ? null : Math.min(1, Math.max(0, +opts.buildProgress));   // a preview of a stage
+  const siteP = b => forcedP ?? Math.min(1, Math.max(0, (Date.now() / 1000 - b.started) / Math.max(1, b.opens - b.started)));
+  function buildSites(list = []) {
+    for (const b of list) {
+      const e = sites.get(b.key); if (e) { e.b = b; e.at = -9; continue; }
+      const plot = PLOTS[b.key]; if (!plot) continue;
+      const entry = { b, site: null, at: -9 }; sites.set(b.key, entry);
+      loadSiteKit().then(kit => { if (!kit || sites.get(b.key) !== entry) return;
+        entry.site = kit[0].createSite({ scene, ground: groundY, x: plot.x, z: plot.z, rotY: plot.rot, beavers: kit[1], name: b.name });
+        entry.site.group.traverse(n => { n.userData.building = entry; }); });
+    }
+  }
+  function tickSites(t, dt) {
+    for (const e of sites.values()) {
+      if (!e.site) continue;
+      if (t - e.at > 2) { e.at = t; const p = siteP(e.b); e.site.setProgress(p, forcedP != null ? undefined : (e.b.opens - Date.now() / 1000) / 3600); }
+      if (e.site.progress < 1) e.site.update(t, dt);
+    }
+  }
+  const siteWhen = b => { const h = (b.opens - Date.now() / 1000) / 3600; return h > 36 ? `in ${Math.round(h / 24)} days` : h > 1.5 ? `in ${Math.round(h)} hours` : 'very soon'; };
+
   function update(s) {
     state = s; weather = weatherOverride || s.weather?.kind || 'clear'; env.art = s.art || [];
     const seen = new Set();
@@ -635,6 +671,7 @@ export function createWorld(container, tooltip, opts = {}) {
     decor?.place(s.habitat, ponds);
     decor?.advent(s.advent);
     duckF?.update(s, ponds);
+    buildSites(s.buildings);
     regrass();
     hangArt();
     anchor.set(cellX(s.pos[0]) + 1.0, 0, cellZ(s.pos[1]) + 1.0);
@@ -764,6 +801,7 @@ export function createWorld(container, tooltip, opts = {}) {
     G.zs.forEach((z, i) => { const k = (t * 0.35 + i / 3) % 1; z.visible = down || (c === 'nap' && a > 0.7); z.position.set(1.0 + k * 0.5, 1.5 + k * 1.3, 0); z.scale.setScalar(0.25 + k * 0.4); z.material.opacity = 1 - k; });
     G.hearts.forEach((h, i) => { const k = (t - heartT) / 1.6 - i * 0.08; h.visible = k > 0 && k < 1; if (h.visible) { h.position.set(Math.cos(i * 1.05) * (0.3 + k * 0.7), 1.6 + k * 1.6, Math.sin(i * 1.05) * (0.3 + k * 0.7)); h.scale.setScalar(0.3 + Math.sin(k * Math.PI) * 0.25); h.material.opacity = 1 - k * k; } });
     G.sync?.();   // copy the moves above onto the sculpted model's skeleton
+    tickSites(t, dt);
     duckF?.tick(t, dt, carry ? 'zoom' : walking && run ? 'zoom' : c);   // carrying or running: no passengers
     const ep = G.emote.userData.pop = Math.max(0, (G.emote.userData.pop || 0) - dt * 1.5);
     G.emote.visible = !!lastEmote; G.emote.position.y = 2.15 + Math.sin(t * 1.5) * 0.05 - 0.3 * sleepK + (carry?.o.userData.carried ? carry.h + 0.15 : 0); G.emote.scale.setScalar(0.6 + Math.sin(ep * Math.PI) * 0.35);
@@ -831,6 +869,9 @@ export function createWorld(container, tooltip, opts = {}) {
     if (gh && (!ih || gh.distance < ih.distance)) return { gino: true, r };
     const bh = board && ray.intersectObject(board, true)[0];
     if (bh && (!ih || bh.distance < ih.distance)) return { board: true, piece: bh.object === boardFace ? boardHit(bh) : null, r };
+    const groups = [...sites.values()].filter(e => e.site).map(e => e.site.group);
+    const sh = groups.length ? ray.intersectObjects(groups, true).find(h => h.object.visible) : null;
+    if (sh && (!ih || sh.distance < ih.distance)) { const e = sh.object.userData.building; return { building: e.b, open: e.site.progress >= 1, r }; }
     return { item: ih?.object.userData.item, obj: ih?.object, r };
   }
   const doing = () => carry ? (carry.phase === 'fetch' || carry.phase === 'aim' ? `going to pick up the ${carry.name}` : carry.phase === 'lift' ? `lifting the ${carry.name}` : carry.phase === 'drop' ? `setting down the ${carry.name}` : `carrying the ${carry.name} to its new spot`)
@@ -851,8 +892,9 @@ export function createWorld(container, tooltip, opts = {}) {
     else if (h.duck) text = duckF.label;
     else if (h.piece) text = `${h.piece.kind === 'dream' ? '🌙' : h.piece.img ? '🎨' : '📝'} “${h.piece.title}”, ${h.piece.kind === 'dream' ? 'a painting of a dream' : h.piece.img ? 'a drawing' : 'a ' + h.piece.kind} by Gino · click to ${h.piece.img ? 'look' : 'read'}`;
     else if (h.board) text = "📌 Gino's creations board";
+    else if (h.building) text = h.open ? `🏛️ ${h.building.name}${opts.onBuilding ? ' · click to go inside' : ''}` : `🚧 ${h.building.name} · the beaver builders are at work, it opens ${siteWhen(h.building)}`;
     else if (h.item) text = `${h.item.emoji || ''} ${h.item.name}${h.item.description ? ' — ' + h.item.description : ''}${h.item.story && opts.onItem ? ' · 📖 click for its story' : ''}`;
-    tooltip.textContent = text; tooltip.style.display = text ? 'block' : 'none'; el.style.cursor = h.gino || h.duck || h.piece || (h.item?.story && opts.onItem) ? 'pointer' : 'grab';
+    tooltip.textContent = text; tooltip.style.display = text ? 'block' : 'none'; el.style.cursor = h.gino || h.duck || h.piece || (h.item?.story && opts.onItem) || (h.building && h.open && opts.onBuilding) ? 'pointer' : 'grab';
     tooltip.style.left = Math.min(h.r.width - 240, Math.max(8, ev.clientX - h.r.left + 14)) + 'px'; tooltip.style.top = (ev.clientY - h.r.top + 14) + 'px';
   });
   el.addEventListener('pointerleave', () => { tooltip.style.display = 'none'; });
@@ -864,6 +906,7 @@ export function createWorld(container, tooltip, opts = {}) {
     else if (h.duck) duckF.poke();
     else if (h.piece) opts.onPiece?.(h.piece);
     else if (h.item?.story) opts.onItem?.(h.item);
+    else if (h.building && h.open) opts.onBuilding?.(h.building.key);
   });
   el.addEventListener('dblclick', ev => { const h = hit(ev); if (h.gino) return; if (h.board) { api.showBoard(); return; } if (h.item) { const o = itemObjs.get(h.item.id); if (o) { focus = o.position.clone().setY(o.position.y + 1); follow = false; opts.onFollow?.(false); } } });
 
