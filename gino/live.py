@@ -13,7 +13,7 @@ import time
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import config, db, keepsakes, public, vitals
+from . import config, db, duck, keepsakes, public, vitals
 
 router = APIRouter()
 STATIC = config.ROOT / "gino" / "static"
@@ -139,6 +139,7 @@ def build() -> dict:
         "art": art,
         "note": _diary_line(),
         "board": _board(),
+        "duck": duck.public_state(),   # his duck friend: what he's doing, and a fresh line if it's fine for everyone
     }
 
 
