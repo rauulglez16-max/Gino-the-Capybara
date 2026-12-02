@@ -177,7 +177,12 @@ def build(month: str = "") -> dict:
     switches["video_look"] = config.CLIP_LOOK
     switches["polisher"] = config.POLISHER
 
-    return {"month": label, "made": int(time.time()), "model": config.MODEL, "money": money, "life": life,
+    first = dt.datetime.fromtimestamp(a, _tz()).strftime("%Y-%m-%d")
+    last = (dt.datetime.fromtimestamp(b, _tz()) - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+    from . import visits
+    website = visits.summary(first, last)
+
+    return {"month": label, "website": website, "made": int(time.time()), "model": config.MODEL, "money": money, "life": life,
             "dad": {"messages": chat, "days_chatted": chat_days}, "bluesky_posts": bluesky, "videos": clips,
             "shop": shop, "switches": switches, "server": _server()}
 

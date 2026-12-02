@@ -631,6 +631,8 @@ pages, but the private numbers (what his thinking cost, his videos, shop sales, 
 Other commands:
 - `gino review` shows this month's numbers right on the server (or `gino review 2026-11` for November).
   You can copy and paste them to Claude too.
+- His website now has a private visitor counter (no cookies, no addresses kept). Its numbers show in the review
+  and in `gino review`.
 - `gino review off` turns the key off. `gino review key` again makes a new one (the old one stops working).
 
 ## Your own web address 🌐

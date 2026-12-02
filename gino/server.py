@@ -18,6 +18,7 @@ log = logging.getLogger("gino")
 STATIC = config.ROOT / "gino" / "static"
 from . import recap  # noqa: E402  ("since your last visit")
 from . import review  # noqa: E402  (monthly review numbers)
+from . import visits  # noqa: E402  (private visitor counter)
 
 
 def shop_news(check: bool = True) -> bool:
@@ -133,6 +134,21 @@ class FreshStatic(StaticFiles):
 
 
 app.mount("/static", FreshStatic(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def count_visits(request: Request, call_next):
+    """The private visitor counter (see visits.py): public pages only, no cookies, no addresses kept."""
+    response = await call_next(request)
+    if request.method == "GET" and response.status_code == 200 and visits.page_of(request.url.path):
+        fwd = request.headers.get("x-forwarded-for", "")
+        ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")
+        try:
+            await asyncio.to_thread(visits.count, request.url.path, ip, request.headers.get("user-agent", ""),
+                                    request.headers.get("referer", ""), request.url.hostname or "")
+        except Exception:
+            log.exception("Couldn't count a visit")
+    return response
 app.include_router(welcome.router)  # /: the welcome page that introduces Gino to everyone
 app.include_router(timeline.router)  # /timeline: Gino's story so far, from gino/timeline.json
 app.include_router(roadmap.router)  # /roadmap: what's coming next for Gino, from gino/roadmap.json
