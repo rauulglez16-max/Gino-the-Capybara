@@ -265,6 +265,14 @@ def send(cid: int, title: str = "", privacy: str = "", allow_comment: bool = Fal
 
 
 def _watch(cid: int, pid: str) -> None:
+    _watching.add(cid)
+    try:
+        _watch_now(cid, pid)
+    finally:
+        _watching.discard(cid)
+
+
+def _watch_now(cid: int, pid: str) -> None:
     """Ask TikTok how the upload is doing for up to ~10 minutes."""
     for wait in (10, 20, 30, 60, 60, 120, 120, 180):
         time.sleep(wait)
@@ -300,12 +308,75 @@ def after_clip(cid: int) -> None:
 
 
 def _send_when_polished(cid: int, wait: float = POLISH_WAIT, step: float = 30) -> None:
-    end = time.time() + wait
-    while time.time() < end:
-        if db.q("SELECT 1 FROM clips WHERE id=? AND (polished!='' OR polish_note!='')", (cid,)):
-            break
-        time.sleep(step)
-    _auto_send(cid)
+    _waiting.add(cid)
+    try:
+        end = time.time() + wait
+        while time.time() < end:
+            if db.q("SELECT 1 FROM clips WHERE id=? AND (polished!='' OR polish_note!='')", (cid,)):
+                break
+            time.sleep(step)
+        _auto_send(cid)
+    finally:
+        _waiting.discard(cid)
+
+
+_waiting: set[int] = set()  # daily clips waiting (in this process) for their finishing touch before they go
+_watching: set[int] = set()  # clips whose upload this process is still asking TikTok about
+CATCH_UP_DAYS = 2  # a daily clip that missed its automatic send (a restart cut it off) still goes within 2 days
+STUCK_AFTER = 20 * 60  # 'sending' for longer than this, with nobody asking TikTok about it = cut off by a restart
+
+
+def catch_up(now: float | None = None) -> list[int]:
+    """Called every few minutes by Gino's heartbeat. The automatic send and the 'is it done yet?' check both run in
+    background threads, and a restart (an update, a setting change, a video running out of memory) ends them. Then
+    the video was never sent, or stayed 'sending' for ever. This picks those up again. Returns the clips it sent."""
+    now = now or time.time()
+    if not configured():
+        return []
+    for r in db.q("SELECT id, tiktok_id, tiktok_ts FROM clips WHERE tiktok_status='sending' AND tiktok_ts<?",
+                  (now - STUCK_AFTER,)):
+        if r["id"] in _watching:
+            continue
+        if not r["tiktok_id"]:  # cut off before TikTok gave it a number: nothing arrived, so it can simply go again
+            _mark(r["id"], "", "the send was cut off by a restart")
+            continue
+        try:
+            st = str(_api("/v2/post/publish/status/fetch/", {"publish_id": r["tiktok_id"]}).get("status", ""))
+        except RuntimeError as e:
+            log.info("TikTok status check for clip %s: %s", r["id"], e)
+            continue
+        if st == "PUBLISH_COMPLETE":
+            _mark(r["id"], "posted", "On TikTok now")
+        elif st == "FAILED":
+            _mark(r["id"], "failed", "TikTok couldn't use it")
+        else:
+            _mark(r["id"], "sent", "Sent; TikTok didn't say when it finished. Check the app.")
+    if not (config.TIKTOK_AUTO and connected()):
+        return []
+    since = db.get("tiktok_auto_since")
+    if not since:  # the first time automatic sending is on: only videos from now on (no flood of old ones)
+        db.put("tiktok_auto_since", now)
+        return []
+    sent = []
+    rows = db.q("SELECT id, ts, polished, polish_note FROM clips WHERE status='ready' AND gone=0 AND made_by!='dad' "
+                "AND tiktok_status='' AND ts>=? AND ts>? ORDER BY id", (since, now - CATCH_UP_DAYS * 86400))
+    for r in rows:
+        if r["id"] in _waiting:
+            continue
+        from . import polish
+        if not (r["polished"] or r["polish_note"]) and polish.expected(r["id"]) and now - r["ts"] < POLISH_WAIT + 3 * 3600:
+            continue  # it may still get its finishing touch (filming itself takes up to a few hours)
+        _waiting.add(r["id"])  # uploading takes a while: do it beside the heartbeat, not in it
+        threading.Thread(target=_send_in_background, args=(r["id"],), daemon=True, name=f"tiktok-late-{r['id']}").start()
+        sent.append(r["id"])
+    return sent
+
+
+def _send_in_background(cid: int) -> None:
+    try:
+        _auto_send(cid)
+    finally:
+        _waiting.discard(cid)
 
 
 def _auto_send(cid: int) -> None:
@@ -320,4 +391,6 @@ def _auto_send(cid: int) -> None:
         send(cid, privacy=privacy, by="Gino (automatic)")
     except RuntimeError as e:
         log.info("Automatic TikTok send skipped: %s", e)
+        if not db.q("SELECT 1 FROM clips WHERE id=? AND tiktok_status!=''", (cid,)):
+            _mark(cid, "failed", f"Gino couldn't send it by himself: {e}")  # shows on the Videos tab, not retried
 
