@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { buildItem } from './kit.js?v=2';
 
 export const LOOKS = ['christmas', 'winter', 'spring', 'sakura', 'summer', 'autumn'];
+export const PARTIES = ['birthday', '100days'];   // big days in his life, on top of the season
 const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o });
 const glowM = (c, k = 1.6) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: k, roughness: 0.3 });
 const mesh = (geo, m, p = [0, 0, 0], s = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(...p); typeof s === 'number' ? o.scale.setScalar(s) : o.scale.set(...s); o.castShadow = true; o.receiveShadow = true; return o; };
@@ -203,6 +204,100 @@ function appleBasket() { const g = new THREE.Group(); g.add(mesh(new THREE.Cylin
   const h = mesh(new THREE.TorusGeometry(0.33, 0.025, 6, 20, Math.PI), M('#a9773e')); h.position.y = 0.3; g.add(h); return g; }
 
 
+// ---- Gino's big days: his birthday (the day he was created) and his 100th day
+const PARTY = ['#ff5a7a', '#ffe14d', '#4ab3ff', '#6fd36a', '#c86cf0', '#ff9e3d'];
+function partyHat(G) {
+  const g = new THREE.Group(), c = document.createElement('canvas'); c.width = 128; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#4ab3ff'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#ffe14d';
+  for (let i = -128; i < 256; i += 32) { x.beginPath(); x.moveTo(i, 128); x.lineTo(i + 16, 128); x.lineTo(i + 144, 0); x.lineTo(i + 128, 0); x.fill(); }
+  x.fillStyle = '#ff5a7a'; for (let i = 0; i < 14; i++) { x.beginPath(); x.arc((i * 37) % 128, (i * 53) % 128, 5, 0, 7); x.fill(); }
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+  g.add(mesh(new THREE.ConeGeometry(0.17, 0.46, 24, 1, true), new THREE.MeshStandardMaterial({ map: tx, roughness: 0.7, side: THREE.DoubleSide }), [0, 0.23, 0]));
+  g.add(mesh(new THREE.IcosahedronGeometry(0.06, 2), M('#ff5a7a', { roughness: 1 }), [0, 0.47, 0]));
+  const band = mesh(new THREE.TorusGeometry(0.165, 0.018, 8, 24), M('#ffe14d'), [0, 0.01, 0]); band.rotation.x = Math.PI / 2; g.add(band);
+  g.rotation.set(0, 0, -0.28); wear(G, g, [0.86, 1.4, 0]); return g;
+}
+function cakeTable(candles, topper) {
+  const g = new THREE.Group(), wood = M('#a9773e', { roughness: 0.9 });
+  g.add(mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.07, 28), M('#fff4f0', { roughness: 0.9 }), [0, 0.62, 0]));   // tablecloth top
+  g.add(mesh(new THREE.CylinderGeometry(0.77, 0.8, 0.18, 28, 1, true), M('#ff9eb5', { roughness: 0.9, side: THREE.DoubleSide }), [0, 0.53, 0]));
+  g.add(mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.58, 10), wood, [0, 0.29, 0]));
+  g.add(mesh(new THREE.CylinderGeometry(0.35, 0.4, 0.05, 20), wood, [0, 0.025, 0]));
+  const cake = new THREE.Group(); cake.position.y = 0.66;
+  cake.add(mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.06, 32), M('#f3efe6', { roughness: 0.4 }), [0, 0.03, 0]));   // plate
+  cake.add(mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 32), M('#f7d9a8', { roughness: 0.8 }), [0, 0.18, 0]));
+  cake.add(mesh(new THREE.CylinderGeometry(0.335, 0.335, 0.06, 32), M('#ff9eb5', { roughness: 0.5 }), [0, 0.31, 0]));   // icing
+  cake.add(mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.18, 28), M('#fff4f0', { roughness: 0.6 }), [0, 0.43, 0]));
+  for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; cake.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), M(i % 2 ? '#ff5a7a' : '#fff4f0', { roughness: 0.5 }), [Math.cos(a) * 0.31, 0.35, Math.sin(a) * 0.31])); }
+  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; cake.add(mesh(new THREE.SphereGeometry(0.03, 8, 6), M('#c8202a', { roughness: 0.4 }), [Math.cos(a) * 0.16, 0.53, Math.sin(a) * 0.16])); }   // berries
+  const flames = [];
+  const n = Math.max(1, Math.min(9, candles || 1));
+  for (let i = 0; i < n; i++) {
+    const a = i / n * 6.283 + 0.3, rr = n === 1 ? 0 : 0.1, cx = Math.cos(a) * rr, cz = Math.sin(a) * rr;
+    cake.add(mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.13, 8), M(PARTY[i % PARTY.length]), [cx, 0.585, cz]));
+    const f = mesh(new THREE.SphereGeometry(0.022, 8, 6), glowM('#ffb347', 3), [cx, 0.67, cz], [1, 1.7, 1]); f.castShadow = false; cake.add(f); flames.push(f);
+  }
+  if (topper) {   // a little sign stuck in the cake: "100"
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#ffe14d'; x.fillRect(0, 0, 128, 64);
+    x.fillStyle = '#c8202a'; x.font = 'bold 46px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(topper, 64, 34);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    cake.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6), M('#f3efe6'), [0, 0.6, 0]));
+    cake.add(mesh(new THREE.BoxGeometry(0.22, 0.11, 0.01), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 }), [0, 0.74, 0]));
+  }
+  g.add(cake);
+  tickers.push(t => flames.forEach((f, i) => { const k = 1 + Math.sin(t * 13 + i * 2.1) * 0.12 + Math.sin(t * 7.3 + i) * 0.08; f.scale.set(k, 1.7 * k, k); }));
+  return g;
+}
+function balloons(n = 5, seed = 0) {
+  const g = new THREE.Group(), geo = new THREE.SphereGeometry(0.22, 18, 14); geo.scale(1, 1.18, 1);
+  const knot = new THREE.ConeGeometry(0.03, 0.05, 8), stringM = new THREE.LineBasicMaterial({ color: '#f3efe6' });
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    const a = i / n * 6.283 + seed, top = new THREE.Vector3(Math.cos(a) * 0.32, 1.9 + (i % 3) * 0.22, Math.sin(a) * 0.32);
+    const b = mesh(geo, M(PARTY[(i + seed * 3) % PARTY.length], { roughness: 0.25, metalness: 0.05 }), [top.x, top.y, top.z]); g.add(b);
+    b.add(mesh(knot, b.material, [0, -0.27, 0])); b.children[0].rotation.x = Math.PI;
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.15, 0), top.clone().setY(top.y - 0.28)]), stringM); g.add(line);
+    parts.push({ b, line, top, ph: i * 1.3 + seed });
+  }
+  g.add(mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), M('#c86cf0'), [0, 0.08, 0]));   // a little weight on the ground
+  tickers.push(t => parts.forEach(p => { const dx = Math.sin(t * 0.9 + p.ph) * 0.06, dy = Math.sin(t * 1.3 + p.ph) * 0.04;
+    p.b.position.set(p.top.x + dx, p.top.y + dy, p.top.z); const a = p.line.geometry.attributes.position; a.setXYZ(1, p.top.x + dx, p.top.y + dy - 0.28, p.top.z); a.needsUpdate = true; }));
+  return g;
+}
+function partyBanner(words) {
+  const g = new THREE.Group(), pole = M('#f3efe6', { roughness: 0.8 });
+  for (const x of [-1.5, 1.5]) { g.add(mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.2, 8), pole, [x, 1.1, 0])); g.add(mesh(new THREE.SphereGeometry(0.08, 10, 8), M('#ffe14d'), [x, 2.24, 0])); }
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d');
+  x.fillStyle = '#fff4f0'; x.fillRect(0, 0, 512, 96); x.fillStyle = '#ff9eb5'; x.fillRect(0, 0, 512, 10); x.fillRect(0, 86, 512, 10);
+  x.font = 'bold 50px sans-serif'; const fs = Math.min(50, Math.floor(50 * 480 / x.measureText(words).width)); x.font = `bold ${fs}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  [...words].reduce((px, ch, i) => { const w = x.measureText(ch).width; x.fillStyle = PARTY[i % PARTY.length]; x.fillText(ch, px + w / 2, 50); return px + w; }, 256 - x.measureText(words).width / 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const cloth = mesh(new THREE.PlaneGeometry(2.9, 0.54, 12, 1), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, side: THREE.DoubleSide }), [0, 1.85, 0]);
+  const p = cloth.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) - Math.sin((p.getX(i) / 2.9 + 0.5) * Math.PI) * 0.12); cloth.geometry.computeVertexNormals(); g.add(cloth);
+  // little triangle flags on a string below
+  const flag = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.1, 0, 0), new THREE.Vector3(0.1, 0, 0), new THREE.Vector3(0, -0.22, 0)]); flag.computeVertexNormals();
+  for (let i = 0; i <= 12; i++) { const tt = i / 12, f = new THREE.Mesh(flag, M(PARTY[i % PARTY.length], { side: THREE.DoubleSide, roughness: 0.9 })); f.position.set(-1.45 + tt * 2.9, 1.45 - Math.sin(tt * Math.PI) * 0.25, 0); g.add(f); }
+  g.add(lightString(new THREE.Vector3(-1.5, 1.47, 0), new THREE.Vector3(1.5, 1.47, 0), 0.25, 0, ['#000']));
+  return g;
+}
+function confetti(n = 500, spread = 7) {
+  const geo = new THREE.PlaneGeometry(0.06, 0.035), m = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide });
+  const im = new THREE.InstancedMesh(geo, m, n), o = new THREE.Object3D(), col = new THREE.Color();
+  for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * spread; o.position.set(Math.cos(a) * d, 0.02, Math.sin(a) * d); o.rotation.set(-Math.PI / 2, 0, r() * 6.28); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, col.set(PARTY[i % PARTY.length])); }
+  im.receiveShadow = true; return im;
+}
+function partyPieces(party, lite) {
+  const P = [], add = (make, opts = {}) => P.push({ make, ...opts });
+  const birthday = party.kind === 'birthday';
+  add(() => cakeTable(birthday ? party.years : 1, birthday ? null : '100'), { room: 1.1 });
+  add(() => { const g = new THREE.Group(); [['#ff5a7a', '#ffe14d', [0.55, 0.45, 0.55], [0, 0]], ['#4ab3ff', '#ffffff', [0.45, 0.6, 0.45], [0.65, 0.35]], ['#6fd36a', '#c86cf0', [0.6, 0.38, 0.5], [-0.3, 0.7]]]
+    .forEach(([c, rb, sz, [dx, dz]], i) => { const p = present(c, rb, sz); p.position.set(dx, 0, dz); p.rotation.y = i * 0.6; g.add(p); }); return g; }, { near: 0 });
+  add(() => partyBanner(birthday ? 'HAPPY BIRTHDAY GINO!' : '100 DAYS OF GINO!'), { room: 1.7 });
+  add(() => balloons(5, 0), { room: 0.7 });
+  if (!lite) add(() => balloons(4, 2), { room: 0.7 });
+  return P;
+}
+
 // ---------------------------------------------------------------- putting it all in his world
 // Each piece asks for one free spot. Spots are picked near the middle of the things Gino has built, at least a
 // cell and a bit away from any of them, so nothing ends up inside his house or on his bed.
@@ -248,10 +343,12 @@ function pieces(look, lite) {
   return P;
 }
 
-export function seasonDecor({ scene, gino, look, lite, ground, cellX, cellZ, GW, GH }) {
+export function seasonDecor({ scene, gino, look, party, lite, ground, cellX, cellZ, GW, GH }) {
   groundY = ground;
   const group = new THREE.Group(); group.name = 'season'; scene.add(group);
-  const list = pieces(look, lite), objs = list.map(p => { const o = p.make(); o.visible = false; group.add(o); return o; });
+  // on a big day the party comes first (closest to his things), then a lighter helping of the season around it
+  const season = pieces(look, lite), fun = party ? partyPieces(party, lite) : [];
+  const list = party ? [...fun, ...season.slice(0, lite ? 1 : 2).map(p => ({ ...p, near: p.near === undefined ? undefined : p.near + fun.length }))] : season, objs = list.map(p => { const o = p.make(); o.visible = false; group.add(o); return o; });
   const extra = [];   // things that go with his pond or the sky, not on a spot of their own
   let sig = '', worn = [];
   if (look === 'spring') {
@@ -260,6 +357,8 @@ export function seasonDecor({ scene, gino, look, lite, ground, cellX, cellZ, GW,
     rb.position.copy(f).multiplyScalar(-150).setY(-30); rb.rotation.y = Math.atan2(f.x, f.z); group.add(rb); extra.push({ sky: rb });
   }
   if (look === 'sakura') group.add(groundPetals(new THREE.Vector3(0, 0, 0), lite ? 700 : 2200, 34));
+  let sprinkles = null;
+  if (party) { sprinkles = confetti(lite ? 220 : 600, 3.2); group.add(sprinkles); }
   return {
     group,
     // put the pieces on free spots; only redone when his things move
@@ -282,6 +381,7 @@ export function seasonDecor({ scene, gino, look, lite, ground, cellX, cellZ, GW,
         used.push([spot[0], spot[1], room]);
         const x = cellX(spot[0]), z = cellZ(spot[1]);
         o.position.set(x, groundY(x, z), z); o.rotation.y = ((spot[0] * 3 + spot[1]) % 4) * 0.4 - 0.6; o.visible = true;
+        if (party && i === 0 && sprinkles) sprinkles.position.set(x, groundY(x, z), z);   // confetti around the cake
       });
       // ducklings and a swim ring like ponds
       extra.filter(e => e.pond).forEach(e => { group.remove(e.pond); }); for (let i = extra.length - 1; i >= 0; i--) if (extra[i].pond) extra.splice(i, 1);
@@ -296,8 +396,10 @@ export function seasonDecor({ scene, gino, look, lite, ground, cellX, cellZ, GW,
     // the outfit, on the sculpted Gino's head and neck (the old simple Gino keeps his own look)
     dress() {
       const G = gino.userData; if (!G.real || worn.length) return;
+      const hat = party ? () => partyHat(G) : null;
       worn = { christmas: () => [santaHat(G), scarf(G)], winter: () => [beanie(G, '#3f6fd6', '#1f3f8f'), scarf(G, '#3f6fd6', '#ffffff')], spring: () => [bunnyEars(G)],
         sakura: () => [flowerCrown(G)], summer: () => [sunHat(G), lei(G)], autumn: () => [beanie(G), scarf(G, '#b5542a', '#e6b93a')] }[look]?.() || [];
+      if (hat) { worn[0]?.removeFromParent(); worn = [hat(), ...worn.slice(1)]; }   // on his big day the party hat replaces the season's hat
       worn.forEach(o => o.traverse(n => { n.userData.isGino = true; }));
     },
     tick(t, day) {
