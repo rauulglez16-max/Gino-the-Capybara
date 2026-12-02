@@ -124,6 +124,19 @@ def spent_today() -> float:
     return float(r[0]["s"])
 
 
+def _big_day(now, body: dict) -> str:
+    p = vitals.party(now, body.get("born"))
+    if not p:
+        return ""
+    if p["kind"] == "100days":
+        return ("\nToday is your 100th day alive! Your meadow is decorated for a party, with a cake and balloons. "
+                "Celebrate it in your own way.")
+    n = p["years"]
+    return (f"\nToday is your birthday! You turn {n} year{'s' if n != 1 else ''} old, counted from the day you were "
+            "created. Your meadow is decorated for a party, with a cake, candles and balloons, and you're wearing a "
+            "party hat. Celebrate it in your own way.")
+
+
 def context(body: dict, turn: bool = False) -> str:
     now = local_now()
     v = vitals.snapshot(body)
@@ -142,7 +155,7 @@ def context(body: dict, turn: bool = False) -> str:
 
     lines = [
         f"## Now\n{now:%A %d %B %Y, %H:%M} (dad's local time). You are {age_days:.1f} days old.\n"
-        f"Outside: {vitals.weather(now)['text']}.",
+        f"Outside: {vitals.weather(now)['text']}." + _big_day(now, body),
         f"\n## Body\nfullness {v['fullness']}, energy {v['energy']}, social {v['social']}, fun {v['fun']}, "
         f"comfort {v['comfort']} -> overall mood {v['mood']}/100",
         f"Feeling: {body.get('emotion')} ({body.get('emotion_intensity')}/5) because {body.get('emotion_reason')}",
