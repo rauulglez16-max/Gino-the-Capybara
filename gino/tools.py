@@ -2,8 +2,8 @@
 import re
 import time
 
-from . import (advent, artstyle, capsules, clips, config, db, dreams, duck, inside, inventions, news, public, shop, social,
-               telegram, vitals, whatsapp)
+from . import (advent, artstyle, capsules, clips, config, db, dreams, duck, inside, inventions, mastery, news, public, shop,
+               social, telegram, vitals, whatsapp)
 
 GRID_W, GRID_H = 16, 10
 
@@ -117,6 +117,16 @@ TOOLS = [
     _t("update_goal", "Log progress on a goal, or mark it done/dropped.",
        {"goal_id": I, "progress": S, "status": {"type": "string", "enum": ["active", "done", "dropped"]}},
        ["goal_id", "progress"]),
+    _t("suggest_next_skills", "You mastered something! Name 2 or 3 skills you could train for next: ones that "
+       "grow out of what you mastered, or something new that tempts you. They go on your list of things to learn "
+       "next (shown on your public 'Inside Gino's head' page, so keep them about you and your meadow).",
+       {"mastered": {**S, "description": "What you mastered, e.g. 'drawing'"},
+        "skills": {"type": "array", "description": "2 or 3 skills to train for next",
+                   "items": {"type": "object", "properties": {
+                       "skill": {**S, "description": "The skill, a few words, e.g. 'Painting with watercolours'"},
+                       "why": {**S, "description": "Why it tempts you, one short sentence"}},
+                       "required": ["skill"]}}},
+       ["mastered", "skills"]),
     _t("update_self", "Update how you describe yourself: what you like, dislike, are passionate about, dream of.",
        {"field": {"type": "string", "enum": ["likes", "dislikes", "passions", "dreams", "about_me"]}, "value": S},
        ["field", "value"]),
@@ -410,6 +420,8 @@ def run(name: str, a: dict, body: dict) -> str:
             body["fun"] = vitals.clamp(body["fun"] + 15)
             db.event("goal", f"achieved goal: {g[0]['title']}")
         return f"Goal #{gid} updated ({status})."
+    if name == "suggest_next_skills":
+        return mastery.suggest(body, a)
     if name == "update_self":
         me = db.get("self", {})
         me[str(a.get("field", "about_me"))] = str(a.get("value", ""))[:1000]
