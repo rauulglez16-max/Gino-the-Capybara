@@ -5,7 +5,7 @@ Made for TikTok, Reels and Shorts. The server films his real 3D world in a headl
 No AI image or video generation and no AI call, so a clip costs nothing from his daily budget (it only uses
 the server's computer for a few minutes).
 
-Seven kinds of clip, each a little story told from his own records:
+Fourteen kinds of clip, each a little story told from his own records:
   day     "A day in Gino's life": morning to night in 20 seconds, with things he did today
   night   "What Gino does while you sleep": a night timelapse, then he wakes up
   dream   he sleeps, dreams, and then the painting he made of the dream appears
@@ -13,6 +13,18 @@ Seven kinds of clip, each a little story told from his own records:
   cute    "Cute moments": quick cuts of him sitting, rolling, stretching, dancing, soaking in his pond, napping...
   tour    "Home tour": he shows you round his favourite things, one by one, with the stories behind them
   grow    "Watch my home grow": his meadow starts empty and everything he built pops up in the order he made it
+  try     "Gino tries something new": a new hobby (yoga, juggling, fishing...), his first attempts, flops and all
+  weather "Weather report": the weather in his meadow right now and later today, in his seasonal outfit
+  sleep   "Before I sleep": a slow, cosy wind-down with rain and lofi music, a big yawn, then he curls up
+  dreamreal "Dream vs reality": last night's dream painting next to what really happened today
+  week    "My week in 30 seconds": every Sunday night, what he built, painted, dreamed and felt this week
+  mood    "Mood check": his mood bars, why he feels the way he does today, and what he does about it
+  capsule "Capsule opening": when one of his time capsules opens, he reads what past-him wrote and compares
+
+When each is made: see slot_kind() (his own morning and night videos). In short: a freshly opened time capsule comes
+first, then a fresh dream painting (mornings) or "dream vs reality" of it (nights), then something new he made;
+Sunday nights are his week in 30 seconds; nights take turns between "While you sleep" and "Before I sleep"; mornings
+get the weather report now and then. Everything else takes turns.
 
 Privacy: every word that goes into a clip or its caption goes through public.check(), the same filter as his
 public website, and only drawings he already put on a public page are shown. Nothing from chats, memories or
@@ -34,15 +46,22 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 from . import config, db, keepsakes, live, photo, public, vitals
 
 log = logging.getLogger("gino.clips")
-KINDS = ("day", "night", "dream", "made", "cute", "tour", "grow")
+KINDS = ("day", "night", "dream", "made", "cute", "tour", "grow", "try", "weather", "sleep", "dreamreal", "week",
+         "mood", "capsule")
 KIND_NAMES = {"day": "A day in Gino's life", "night": "While you sleep", "dream": "A dream, then a painting",
               "made": "Something he made", "cute": "Cute moments", "tour": "Home tour",
-              "grow": "Watch my home grow"}
-EVERYDAY = ("day", "cute", "night", "tour", "grow")  # on days with no fresh dream or new thing, these take turns
+              "grow": "Watch my home grow", "try": "Gino tries something new", "weather": "Weather report",
+              "sleep": "Before I sleep (cosy)", "dreamreal": "Dream vs reality", "week": "My week in 30 seconds",
+              "mood": "Mood check", "capsule": "Time capsule opening"}
+# on days with no fresh dream, new thing or opened capsule, these take turns
+EVERYDAY = ("day", "cute", "night", "tour", "grow", "try", "weather", "mood", "sleep")
+NIGHT_ONLY = ("night", "sleep")  # bedtime stories: never his morning video
+MORNING_ONLY = ("weather",)      # today's forecast: never his night video
 FLAT_THINGS = ("path", "pond", "bridge")  # not worth a stop on a home tour
 SOUNDS = config.ROOT / "gino" / "sounds"
 CLIPS_DIR = config.DATA_DIR / "clips"
@@ -201,8 +220,49 @@ def _feeling(state: dict) -> str:
 
 
 def best_kind(now: float | None = None) -> str:
-    """Pick today's story: a fresh dream painting beats a new thing he built, which beats a plain day."""
+    """Pick today's story: a freshly opened time capsule beats a fresh dream painting, which beats a new thing he
+    built, which beats a plain day."""
     return _choices(now)[0]
+
+
+def _capsule_due(now: float | None = None, fresh_days: float = 4) -> dict | None:
+    """A time capsule he dug up lately that hasn't had its video yet."""
+    now = now or time.time()
+    for c in db.q("SELECT * FROM capsules WHERE opened IS NOT NULL AND opened>? ORDER BY opened DESC",
+                  (now - fresh_days * 86400,)):
+        if not _already(f"capsule:{c['id']}"):
+            return c
+    return None
+
+
+def _dreamreal_due(now: float | None = None) -> bool:
+    """A dream painting from the last couple of days that hasn't been put next to real life yet."""
+    now = now or time.time()
+    return any(not _already(f"real:{a['id']}") for a in _public_art(now - 2 * 86400, dream=True))
+
+
+def _week(now: float | None = None) -> dict:
+    """What he did in the last seven days (all public-safe): for 'my week in 30 seconds'."""
+    now = now or time.time()
+    since = now - 7 * 86400
+    feelings: dict[str, int] = {}
+    for r in db.q("SELECT text FROM events WHERE kind='feel' AND ts>?", (since,)):
+        m = re.match(r"feels ([a-zA-Z-]{3,20})", r["text"] or "")
+        if m:
+            feelings[m.group(1).lower()] = feelings.get(m.group(1).lower(), 0) + 1
+    feeling = _clean(max(feelings, key=feelings.get), 20) if feelings else ""
+    found = ""
+    try:
+        from . import continuity
+        found = next((_clean(t["topic"], 30) for t in continuity.interests(now) if t["first"] > since
+                      and _clean(t["topic"], 30)), "")
+    except Exception:  # noqa: BLE001  (an interest is a nice extra, never a reason for no video)
+        found = ""
+    built = _built(since)
+    art = [a for a in _public_art(since) if not a.get("dream_id")]
+    dreamt = db.q("SELECT COUNT(*) AS n FROM dreams WHERE ts>?", (since,))[0]["n"]
+    return {"built": built, "art": art, "dreams": dreamt, "feeling": feeling, "found": found,
+            "any": bool(built or art or dreamt)}
 
 
 def _choices(now: float | None = None, everyday_all: bool = False) -> list[str]:
@@ -210,6 +270,8 @@ def _choices(now: float | None = None, everyday_all: bool = False) -> list[str]:
     now = now or time.time()
     fresh = now - 3 * 86400
     out = []
+    if _capsule_due(now):
+        out.append("capsule")
     if any(not _already(f"art:{a['id']}") for a in _public_art(fresh, dream=True)):
         out.append("dream")
     if any(not _already(f"item:{b['id']}") for b in _built(fresh)) or \
@@ -357,6 +419,388 @@ def _tour_stops(state: dict) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- the newer stories (one function each)
+# Each gets the clip's context and returns the story ({"shots", "text", "title", "source", ...}), or the name of
+# another kind to tell instead when there's nothing to show yet (plan() then tells that one).
+
+def _panel(title: str, lines: list[str], emoji: str = "", at: float = 0.3, until: float | None = None,
+           y: str = "middle", style: str = "card") -> dict:
+    """A card drawn over the picture: a big emoji, a title and a few short lines (style: card, paper or tv)."""
+    p = {"title": title, "lines": [ln for ln in lines if ln], "emoji": emoji, "at": at, "y": y, "style": style}
+    if until is not None:
+        p["until"] = until
+    return p
+
+
+WEATHER_EMOJI = {"clear": "☀️", "cloudy": "☁️", "rain": "🌧️", "snow": "❄️", "fog": "🌫️"}
+WEATHER_WORDS = {"clear": "Clear skies", "cloudy": "Cloudy", "rain": "Rain", "snow": "Snow", "fog": "Foggy"}
+WEATHER_TIP = {"clear": ("Perfect for sunbathing by the pond 😎", "sit"),
+               "cloudy": ("Good napping weather. Trust me ☁️", "orange"),
+               "rain": ("Capybaras love rain. Splash time! 💦", "hop"),
+               "snow": ("Fluff up and stay cosy ❄️", "roll"),
+               "fog": ("Can't see a thing. Very mysterious 🌫️", "sniff")}
+OUTFITS = {"christmas": "my Santa hat and scarf 🎅", "winter": "my woolly hat and scarf 🧣",
+           "spring": "my bunny ears 🐰", "sakura": "my flower crown 🌸", "summer": "my sun hat and flower lei 🌺",
+           "autumn": "my beanie and cosy scarf 🍂"}
+
+
+def _story_weather(c) -> dict:
+    """The weather in his meadow right now and later today (the same sky visitors see on his live page: no real
+    town is named, so where dad lives stays private), in his seasonal outfit."""
+    from .brain import local_now
+    local = local_now()
+    now_w = c.state.get("weather") or vitals.weather(local)
+    later = [(h, vitals.weather(local.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=h)))
+             for h in (3, 6, 9)]
+    kind = now_w.get("kind") or "clear"
+    after = next((w for _, w in later if w["kind"] != kind), later[1][1])
+    forecast = " · ".join(f"{(local + dt.timedelta(hours=h)).hour:02d}:00 {WEATHER_EMOJI.get(w['kind'], '☀️')}"
+                          for h, w in later)
+    season = (now_w.get("season") or "").title()
+    tip, tip_pose = WEATHER_TIP.get(kind, WEATHER_TIP["clear"])
+    outfit = OUTFITS.get(now_w.get("look") or "", "")
+    hi = _opener([7.4, 7.7], "Good morning! Here's the weather 🎙️", mood="happy", weather=kind)
+    tv = {"dur": 4.4, "hour": [7.7, 8.4], "weather": kind,
+          "cam": {"around": "home", "from": [30, 15, -0.5], "to": [26, 13, -0.2]},
+          "panels": [_panel(f"Right now: {WEATHER_WORDS.get(kind, 'Clear skies')}",
+                            [f"{season} in the meadow" if season else "", f"Later: {forecast}"],
+                            WEATHER_EMOJI.get(kind, "☀️"), 0.3, style="tv", y="top")], "captions": []}
+    aft = {"dur": 3.6, "hour": [13, 16], "weather": after["kind"], "speed": 1.6,
+           "cam": {"around": "home", "from": [26, 12, 0.4], "to": [22, 10, 0.9]},
+           "captions": [{"text": f"This afternoon: {WEATHER_WORDS.get(after['kind'], '').lower()} "
+                                 f"{WEATHER_EMOJI.get(after['kind'], '')}".strip(), "at": 0.3, "y": "bottom"}]}
+    dressed = _face(3.0, [8.4, 8.6], frm=[2.2, 0.35, 0.7], to=[1.9, 0.3, 0.45], mood="proud", weather=kind,
+                    say=[_say(f"Today I'm wearing {outfit}" if outfit else "Dressed for the weather! 😎", 0.2)])
+    advice = {"dur": 3.4, "hour": [8.6, 9.2], "weather": kind, "pose": tip_pose, "cute": tip_pose,
+              "cam": {"around": "gino", "from": [4.6, 1.7, 0.3], "to": [4.0, 1.5, 0.55]},
+              "captions": [{"text": f"Capybara advice: {tip}", "at": 0.3, "y": "bottom"}]}
+    shots = [hi, tv, aft, dressed, advice, _ending({**advice, "hour": [9.2, 9.4]}, "Back to you, studio! 🎙️",
+                                                   mood="happy")]
+    text = (f"Gino's weather report {WEATHER_EMOJI.get(kind, '☀️')} {WEATHER_WORDS.get(kind, '')} in his meadow "
+            f"this morning, {WEATHER_WORDS.get(after['kind'], '').lower()} later. Capybara advice: {tip} "
+            "He's an AI capybara who lives his own life, rain or shine.")
+    return {"shots": shots, "text": text, "title": "Gino's weather report"}
+
+
+def _story_sleep(c) -> dict:
+    """A slow, cosy wind-down: rain, soft lofi music, a big yawn, and he curls up to sleep. Filmed in the last of the
+    evening light (at real night time his face is too dark to see in the rain)."""
+    cosy = _favourite(c.state, ("house", "bed", "hammock", "tent", "campfire"))
+    calm = _opener([17.6, 17.8], "Time to wind down… 🌧️", mood="sleepy", weather="rain")
+    rain = {"dur": 5.0, "hour": [17.8, 18.1], "weather": "rain", "speed": 0.6, "tint": 0.1,
+            "cam": {"around": "home", "from": [24, 9, -0.5], "to": [21, 8, -0.3]},
+            "captions": [{"text": "Listen to the rain… 🌧️", "at": 0.8, "y": "bottom"}]}
+    spot = {"dur": 4.2, "hour": [18.1, 18.3], "weather": "rain", "speed": 0.7, "pose": "sit", "tint": 0.1,
+            "cam": {"around": "gino", "from": [4.4, 1.5, 0.6], "to": [3.8, 1.3, 0.8]},
+            "captions": [{"text": "Finding the cosiest spot 🏡", "at": 0.5, "y": "bottom"}]}
+    if cosy:
+        spot["near"] = {"id": cosy["id"], "dist": _near(cosy), "side": 0.9}
+        spot["cam"] = {"around": "gino", "from": [5.2, 1.9, 1.1], "to": [4.4, 1.6, 1.3]}
+    yawn = _face(2.8, [18.3, 18.4], frm=[2.2, 0.35, -0.4], to=[1.9, 0.3, -0.25], mood="sleepy", weather="rain",
+                 pose="stretch", say=[_say("*biiig yawn* 🥱", 0.3)], tint=0.15, speed=0.7)
+    curl = {"dur": 5.0, "hour": [18.4, 18.7], "weather": "rain", "speed": 0.6, "cute": "curl", "pose": "nap",
+            "emotion": "sleepy", "tint": 0.2,
+            "cam": {"around": "gino", "from": [4.4, 1.8, 0.3], "to": [3.2, 1.2, 0.45]},
+            "captions": [{"text": "Curling up… 💤", "at": 0.8, "y": "bottom"}]}
+    # he ends curled up with his eyes shut (not "asleep": asleep, he'd get up and trot off to his bed mid-shot)
+    night = _face(END_SHOT + 1.0, [18.7, 19.0], frm=[6, 2.0, 0.55], to=FACE, mood="sleepy", tint=0.25,
+                  weather="rain", speed=0.6, pose="nap", cute="curl",
+                  captions=[{"text": "Goodnight 🌙 Sleep well", "at": 0.3, "until": 1.0 + END_SHOT - END_SECONDS,
+                             "y": "bottom"}])
+    shots = [calm, rain, spot, yawn, curl, night]
+    text = ("Before I sleep 🌧️💤 Rain on the meadow, soft music, one big yawn, and Gino curls up for the night. "
+            "Put this on and relax with him. He's an AI capybara who lives his own life, all on his own.")
+    rng = random.Random(int(c.now // 86400))
+    return {"shots": shots, "text": text, "title": "Before I sleep 🌙",
+            "music": {"file": "lofi", "start": round(rng.uniform(5, 3200), 1), "volume": 0.5}}
+
+
+# A new hobby, and three tries at it (act/pose, cute pose, words, mood, did it work?). Acts and cute poses are the
+# ones he does in static/world.js. "at": the kinds of thing he does it beside, if he has one (else anywhere).
+HOBBIES = [
+    {"key": "yoga", "name": "yoga", "emoji": "🧘", "hour": [8, 9.5], "at": (), "score": 5,
+     "tries": [("stretch", "stretch", "Downward capybara… 🧘", "calm", True),
+               ("roll", "roll", "…and I fell over 🙃", "silly", False),
+               ("sit", "sit", "Inner peace! (for three seconds) 😌", "content", True)]},
+    {"key": "juggling", "name": "juggling oranges", "emoji": "🍊", "hour": [10, 11.5], "at": (), "score": 4,
+     "tries": [("sit", "orange", "One orange. Easy 🍊", "proud", True),
+               ("roll", "roll", "Two oranges… nope 🙃", "silly", False),
+               ("idle", "hop", "Back to one. One is plenty! 🍊", "happy", True)]},
+    {"key": "dancing", "name": "dancing", "emoji": "💃", "hour": [16, 17.5], "at": ("piano",), "score": 7,
+     "tries": [("dance", "dance", "Step one… 💃", "excited", True),
+               ("roll", "roll", "Step two: the floor 🙃", "silly", False),
+               ("dance", "dance", "I call it… the capybara shuffle!", "proud", True)]},
+    {"key": "stargazing", "name": "stargazing", "emoji": "🔭", "hour": [21.5, 23], "at": ("telescope", "bench", "hammock"),
+     "score": 6,
+     "tries": [("look", "", "Is that a shooting star? …no, a firefly 😅", "curious", False),
+               ("nap", "curl", "Fell asleep after five minutes 💤", "sleepy", False),
+               ("sit", "sit", "Found the brightest star! ✨", "happy", True)]},
+    {"key": "cooking", "name": "cooking", "emoji": "🍳", "hour": [11.5, 13], "at": ("campfire", "picnic", "garden"),
+     "score": 3,
+     "tries": [("sniff", "sniff", "Ingredients: lettuce, carrot, apple 🥕", "curious", True),
+               ("graze", "", "…I ate the ingredients 🙈", "silly", False),
+               ("sit", "sit", "Tonight's dinner: whatever's left. Salad? 🥗", "content", True)]},
+    {"key": "fishing", "name": "fishing", "emoji": "🎣", "hour": [9, 10.5], "at": ("pond",), "need": True, "score": 2,
+     "tries": [("look", "", "Patience… 🎣", "calm", True),
+               ("look", "", "Caught: one leaf 🍂", "curious", False),
+               ("swim", "", "Fell in. Decided to swim instead 🏊", "happy", False)]},
+    {"key": "singing", "name": "singing", "emoji": "🎤", "hour": [17, 18.5], "at": (), "score": 6,
+     "tries": [("sit", "sit", "Ahem… 🎤", "thoughtful", True),
+               ("idle", "hop", "LA LA LAAA 🎶", "excited", True),
+               ("roll", "roll", "All the birds flew away 🙃", "silly", False)]},
+    {"key": "gardening", "name": "gardening", "emoji": "🌱", "hour": [9.5, 11], "at": ("garden", "flowers"), "score": 6,
+     "tries": [("sniff", "sniff", "Planting a seed… 🌱", "curious", True),
+               ("graze", "", "…the seed was tasty 🙈", "silly", False),
+               ("sniff", "sniff", "Planted another one. Didn't eat this one! 🌱", "proud", True)]},
+]
+
+
+def _story_try(c) -> dict:
+    """He picks a hobby he's never filmed, has a go, flops, and has another go."""
+    habitat = c.state.get("habitat") or []
+    have = {it.get("kind") for it in habitat}
+    pool = [h for h in HOBBIES if not h.get("need") or have & set(h["at"])]
+    done = {r["source"]: r["n"] for r in db.q("SELECT source, COUNT(*) AS n FROM clips WHERE source LIKE 'try:%' "
+                                              "AND status!='failed' GROUP BY source")}
+    rng = random.Random(int(c.now // 86400))
+    rng.shuffle(pool)
+    pool.sort(key=lambda h: done.get(f"try:{h['key']}", 0))  # one he's never tried on camera first
+    hob = pool[0]
+    again = done.get(f"try:{hob['key']}", 0)
+    spot = next((it for it in sorted(habitat, key=lambda it: -it["id"]) if it.get("kind") in hob["at"]), None)
+    h0, h1 = hob["hour"]
+    night = h0 >= 20
+    hi = _opener([h0 - 0.4, h0], "I want to try something new… 🤔" if not again else "Time to practise! 💪",
+                 mood="curious", weather=c.rain)
+    intro = {"dur": 3.0, "hour": [h0, h0 + 0.2], "weather": c.rain, "pose": "look",
+             "cam": {"around": "gino", "from": [5.6, 2.2, 0.5], "to": [4.8, 1.9, 0.7]},
+             "panels": [_panel(f"New hobby: {hob['name']}" if not again else f"Practising: {hob['name']}",
+                               ["My very first try!" if not again else f"Try number {again + 1}"],
+                               hob["emoji"], 0.3, y="top")], "captions": []}
+    tries, h = [], h0 + 0.3
+    for i, (act, cute, line, mood, ok) in enumerate(hob["tries"]):
+        ang = (0.35, -0.45, 0.55)[i % 3]
+        shot = {"dur": 2.9, "hour": [h, h + 0.3], "weather": c.rain, "pose": act, "emotion": mood,
+                "cam": {"around": "gino", "from": [4.6, 1.6 if not night else 1.1, ang],
+                        "to": [4.0, 1.4 if not night else 1.0, ang + 0.2]},
+                "captions": [{"text": f"Try {i + 1} {'✅' if ok else '❌'} {line}", "at": 0.25, "y": "bottom"}]}
+        if cute:
+            shot["cute"] = cute
+        if spot:
+            shot["near"] = {"id": spot["id"], "dist": 0 if act == "swim" else _near(spot), "side": 0.8 + i * 0.5}
+            shot["cam"] = {"around": "gino", "from": [5.2, 1.9, 1.1 + ang], "to": [4.5, 1.6, 1.3 + ang]}
+        tries.append(shot)
+        h += 0.4
+    oops = _react(tries[1], "Hmm… 😅", mood="determined", pet=False)
+    score = min(10, hob["score"] + 2 * again)
+    card = _face(3.4, [h, h + 0.2], frm=[3.0, 0.55, 0.4], to=[2.6, 0.45, 0.25], mood="proud", weather=c.rain,
+                 panels=[_panel("First try score" if not again else "Today's score",
+                                [f"⭐ {score}/10", "Will I try again? Yes!" if score < 10 else "I'm a natural! ✨"],
+                                hob["emoji"], 0.25, y="top")])
+    shots = [hi, intro, tries[0], tries[1], oops, tries[2], card,
+             _ending({**card, "hour": [h + 0.2, h + 0.3]}, "I'll keep practising! 💪", mood="happy")]
+    text = (f"Gino tries {hob['name']} {hob['emoji']} for the {'first time' if not again else 'next time'}. "
+            f"Flops and all. Score: {score}/10. He's an AI capybara who picks his own hobbies.")
+    return {"shots": shots, "text": text, "title": f"Gino tries {hob['name']} {hob['emoji']}",
+            "source": f"try:{hob['key']}"}
+
+
+NEED_BARS = (("fullness", "Tummy", "🍉"), ("energy", "Energy", "⚡"), ("social", "Friends", "💛"),
+             ("fun", "Fun", "🎈"), ("comfort", "Cosy", "🏡"))
+# when a need is low: why, what he does about it (act, cute pose, words) and the kinds of thing he does it at
+NEED_FIX = {"fullness": ("My tummy is rumbling 🍉", ("graze", "", "Snack time fixes everything 🍉"),
+                         ("garden", "pumpkins", "fruit_tree")),
+            "energy": ("I'm sooo sleepy 😴", ("nap", "curl", "Power nap… 💤"), ("hammock", "bed", "house")),
+            "social": ("I'm a bit lonely 🥺", ("idle", "hop", "Say hi in the comments? 👋"), ()),
+            "fun": ("I'm bored, bored, bored 😑", ("roll", "roll", "Zoomies! Wheee! 🙃"), ("swing", "piano")),
+            "comfort": ("I can't get comfy 😣", ("sit", "sit", "Ahh, my favourite spot 🛋️"),
+                        ("bench", "house", "hammock", "picnic"))}
+GOOD = ("happy", "joyful", "excited", "content", "proud", "peaceful", "loved", "playful", "curious", "grateful",
+        "inspired", "calm", "cozy", "cosy", "relaxed")
+
+
+def _story_mood(c) -> dict:
+    """His mood bars as a little story: how he feels, why, and what he does about it."""
+    v = c.state.get("vitals") or vitals.snapshot(vitals.load())
+    needs = {k: int(max(0, min(100, v.get(k, 50)))) for k, _, _ in NEED_BARS}
+    low = min(needs, key=needs.get)
+    happy = needs[low] >= 60
+    feeling = _clean((c.state.get("emotion") or "").lower(), 20)
+    # his own word for how he feels, when it fits the bars (a happy word on a good day, a glum one on a hard day)
+    fits = feeling.isalpha() and (feeling in GOOD) == happy
+    word = feeling if fits else ("happy" if happy else "grumpy")
+    bars = [{"label": label, "emoji": emo, "value": needs[k], "low": k == low and not happy}
+            for k, label, emo in NEED_BARS]
+    hi = _opener([10, 10.3], "Mood check! 📊", mood=word, weather=c.rain)
+    meter = _face(4.4, [10.3, 10.5], frm=[3.2, 0.6, 0.55], to=[2.8, 0.5, 0.35], mood=word, weather=c.rain,
+                  bars={"title": "How I feel right now", "items": bars, "at": 0.3})
+    if happy:
+        why_line, (act, cute, fix_line), kinds = "Full tummy, cosy home, lots to do 🥰", \
+            ("dance", "dance", "Happy dance! 💃"), ("piano",)
+    else:
+        why_line, (act, cute, fix_line), kinds = NEED_FIX[low]
+    why = _face(3.0, [10.5, 10.7], frm=[2.2, 0.35, -0.5], to=[1.9, 0.3, -0.35], mood=word, weather=c.rain,
+                say=[_say(f"Why I'm {word} today: {why_line}" if not happy else f"Why I'm {word}: {why_line}", 0.2)])
+    fix = {"dur": 3.6, "hour": [11, 12], "weather": c.rain, "pose": act, "emotion": "happy",
+           "cam": {"around": "gino", "from": [4.6, 1.7, 0.4], "to": [4.0, 1.5, 0.6]},
+           "captions": [{"text": fix_line, "at": 0.3, "y": "bottom"}]}
+    if cute:
+        fix["cute"] = cute
+    spot = _favourite(c.state, kinds) if kinds else None
+    if spot and spot.get("kind") in kinds:
+        fix["near"] = {"id": spot["id"], "dist": _near(spot), "side": 0.7}
+        fix["cam"] = {"around": "gino", "from": [5.2, 1.9, 1.1], "to": [4.5, 1.6, 1.3]}
+    better = _react(fix, "Much better! 💛" if not happy else "Best day ever! 💛", mood="happy")
+    after = [dict(b, was=b["value"], value=min(100, b["value"] + 40) if b["low"] else b["value"], low=False)
+             for b in bars]
+    again = _face(3.2, [12.2, 12.4], frm=[3.0, 0.55, 0.3], to=[2.7, 0.5, 0.2], mood="happy", weather=c.rain,
+                  bars={"title": "After 💛" if not happy else "Still great 💛", "items": after, "at": 0.2})
+    shots = [hi, meter, why, fix, better, again,
+             _ending({**again, "hour": [12.4, 12.6]}, "How are YOU feeling today? 💬", mood="happy")]
+    text = (f"Mood check 📊 Why Gino is {word} today: {why_line} {fix_line} "
+            "He's an AI capybara with his own needs and feelings. How are you feeling today?")
+    return {"shots": shots, "text": text, "title": f"Mood check: why I'm {word} today"}
+
+
+def _story_dreamreal(c):
+    """Last night's dream painting next to what really happened today."""
+    pics = [a for a in _public_art(c.now - 2 * 86400, dream=True) if not _already(f"real:{a['id']}")] or \
+        _public_art(dream=True)
+    if not pics:
+        return "day"
+    p = pics[0]
+    art_url = f"/blog/art/{p['id']}.svg"
+    item = next(iter(_built(c.now - 86400)), None)
+    pic = next((a for a in _public_art(c.now - 86400) if not a.get("dream_id")), None)
+    if item:
+        real = f"I built a {item['name']} {item['emoji']}".strip()
+        there = {"id": item["id"], "x": item["x"], "y": item["y"], "size": 1.0}
+    elif pic:
+        real = f"I painted '{pic['title']}' 🎨"
+        there = _favourite(c.state, ("easel", "gallery"))
+    else:
+        real = random.Random(int(c.now // 86400)).choice(
+            ["I ate grass. A lot of grass 🌿", "I sat in the sun. That's it ☀️", "I had three naps 💤"])
+        there = None
+    hi = _opener([21, 21.3], "Last night I had the weirdest dream… 🌙", mood="thoughtful", weather=c.rain)
+    dream = {"dur": 4.2, "hour": [2, 2.6], "asleep": True, "tint": 1.0, "weather": c.rain, "art": art_url,
+             "cam": {"around": "gino", "from": [4.4, 1.6, 0.2], "to": [3.8, 1.4, -0.1]},
+             "captions": [{"text": f"The dream 🌙 '{p['title']}'", "at": 1.0, "y": "bottom"}]}
+    split = {"dur": 5.0, "hour": [12, 13], "weather": c.rain,
+             "cam": {"around": "home", "from": [26, 12, -0.4], "to": [23, 10, -0.1]},
+             "split": {"art": art_url, "top": "THE DREAM 🌙", "bottom": "REALITY ☀️"},
+             "captions": []}
+    if there:
+        reality = _follow(3.8, [13, 14.5], there, [{"text": f"Reality: {real}", "at": 0.3, "y": "bottom"}],
+                          weather=c.rain)
+    else:
+        reality = {"dur": 3.8, "hour": [13, 14.5], "weather": c.rain, "pose": "graze",
+                   "cam": {"around": "gino", "from": [4.6, 1.7, 0.4], "to": [4.0, 1.5, 0.6]},
+                   "captions": [{"text": f"Reality: {real}", "at": 0.3, "y": "bottom"}]}
+    shrug = _react(reality, "Close enough? 😅", mood="silly")
+    shots = [hi, dream, split, reality, shrug, _ending({**shrug, "hour": [17, 17.3]}, "Dreams are wild 🌙")]
+    text = (f"Dream vs reality 🌙☀️ Last night Gino dreamed '{p['title']}' and painted it. Today, in real life: "
+            f"{real} He's an AI capybara who dreams every night.")
+    return {"shots": shots, "text": text, "title": "Dream vs reality", "source": f"real:{p['id']}"}
+
+
+def _story_week(c):
+    """Every Sunday night: what he built, painted, dreamed and felt this week, fast."""
+    wk = _week(c.now)
+    if not wk["any"]:
+        return "cute"
+    hi = _opener([15, 15.3], "My week in 30 seconds! ⏱️", mood="excited", weather=c.rain)
+    zoom = {"dur": 3.0, "hour": [6, 30], "weather": c.rain, "speed": 3.0,
+            "cam": {"around": "home", "from": [32, 17, -0.8], "to": [26, 13, 0.4]},
+            "captions": [{"text": "Seven days… go! 🏃", "at": 0.2, "y": "bottom"}]}
+    cuts, h = [], 9.0
+    for i, b in enumerate(wk["built"][:3]):
+        ang = (-0.5, 0.6, -0.9)[i % 3]
+        cuts.append({"dur": 2.2, "hour": [h, h + 0.6], "weather": c.rain, "pose": "look",
+                     "near": {"id": b["id"], "dist": 1.6, "side": ang + 0.95},
+                     "cam": {"around": [b["x"], b["y"]], "from": [6.6, 3.0, ang], "to": [5.6, 2.5, ang + 0.3]},
+                     "captions": [{"text": f"Built: {b['name']} {b['emoji']}".strip(), "at": 0.15, "y": "bottom"}]})
+        h += 2.5
+    for a in wk["art"][:1]:
+        cuts.append({"dur": 2.8, "hour": [h, h + 0.5], "weather": c.rain, "pose": "look", "activity": "painting",
+                     "art": f"/blog/art/{a['id']}.svg",
+                     "cam": {"around": "gino", "from": [6, 2.6, 0.6], "to": [6.6, 2.8, 0.3]},
+                     "captions": [{"text": f"Painted: '{a['title']}' 🎨", "at": 0.5, "y": "bottom"}]})
+    if not cuts:  # only dreams this week: a sleepy night shot
+        cuts.append({"dur": 2.8, "hour": [1, 2], "asleep": True, "tint": 0.8, "weather": c.rain,
+                     "cam": {"around": "gino", "from": [4.4, 1.6, 0.2], "to": [3.8, 1.4, -0.1]},
+                     "captions": [{"text": f"Dreamed: {wk['dreams']} dream{'s' if wk['dreams'] != 1 else ''} 🌙",
+                                   "at": 0.3, "y": "bottom"}]})
+    phew = _react(cuts[-1], "Busy week! 😮‍💨", mood="happy")
+    lines = [f"🔨 {len(wk['built'])} thing{'s' if len(wk['built']) != 1 else ''} built" if wk["built"] else "",
+             f"🎨 {len(wk['art'])} painting{'s' if len(wk['art']) != 1 else ''}" if wk["art"] else "",
+             f"🌙 {wk['dreams']} dream{'s' if wk['dreams'] != 1 else ''}" if wk["dreams"] else "",
+             f"💛 Felt mostly {wk['feeling']}" if wk["feeling"] else "",
+             f"✨ Found: {wk['found']}" if wk["found"] else ""]
+    card = _face(3.8, [15.5, 15.7], frm=[3.2, 0.6, 0.4], to=[2.8, 0.5, 0.25], mood="proud", weather=c.rain,
+                 panels=[_panel("My week", lines, "📅", 0.25, y="top")])
+    shots = [hi, zoom, *cuts, phew, card, _ending({**card, "hour": [15.7, 15.9]}, "See you next week! 👋",
+                                                    mood="happy")]
+    said = ", ".join(ln.split(" ", 1)[1] for ln in lines[:3] if ln)
+    text = (f"Gino's week in 30 seconds ⏱️ {said[:1].upper() + said[1:]}. "
+            "He's an AI capybara who lives his own life, every day of the week.")
+    return {"shots": shots, "text": text, "title": "My week in 30 seconds", "source": f"week:{int(c.now // 86400)}"}
+
+
+def _story_capsule(c):
+    """He digs up a time capsule and meets past-him: what he wrote, and how much has changed."""
+    cap = _capsule_due(c.now) or next(iter(db.q("SELECT * FROM capsules WHERE opened IS NOT NULL "
+                                                "ORDER BY opened DESC LIMIT 1")), None)
+    if not cap:
+        return "cute"
+    days = max(1, int(((cap["opened"] or c.now) - cap["ts"]) // 86400))
+    spot = next((it for it in c.state.get("habitat") or [] if it["id"] == cap.get("item_id")), None)
+    fav, guess = _clean(cap["favourite"], 60), _clean(cap["prediction"], 80)
+    letter = _clean(cap["letter"], 70)
+    said = _clean(cap["reflection"], 60)
+    try:
+        then = json.loads(cap["snapshot"] or "{}")
+    except ValueError:
+        then = {}
+    now_home = db.q("SELECT COUNT(*) AS n FROM habitat")[0]["n"]
+    now_made = db.q("SELECT COUNT(*) AS n FROM creations")[0]["n"]
+    from . import artstyle
+    period = artstyle.current()
+    p_then, p_now = _clean(then.get("art_period"), 30), _clean(period["name"] if period else "", 30)
+    hi = _opener([10, 10.3], "It's time… 🕰️", mood="excited", weather=c.rain)
+    walk = _follow(3.2, [10.3, 10.8], spot, [{"text": f"{days} days ago, I buried a time capsule 🕰️", "at": 0.3,
+                                              "y": "bottom"}], weather=c.rain, act="sniff")
+    dig = {"dur": 2.8, "hour": [10.8, 11], "weather": c.rain, "pose": "graze",
+           "cam": {"around": "gino", "from": [4.0, 1.5, 0.7], "to": [3.5, 1.3, 0.9]},
+           "captions": [{"text": "Dig, dig, dig… 🐾", "at": 0.3, "y": "bottom"}]}
+    if spot:
+        dig["near"] = {"id": spot["id"], "dist": _near(spot), "side": 0.6}
+    read = _face(4.6, [11, 11.2], frm=[3.2, 0.6, 0.45], to=[2.8, 0.5, 0.3], mood="curious", weather=c.rain,
+                 panels=[_panel("Dear future me…",
+                                [f"“{letter}”" if letter else "",
+                                 f"My favourite thing: {fav}" if fav else "",
+                                 f"My guess: “{guess}”" if guess else ""], "📜", 0.25, style="paper")])
+    wow = _react(read, "Wow… past me! 🥹", mood="happy")
+    compare = [f"🏡 {then['home']} → {now_home} things in my home" if isinstance(then.get("home"), int) else "",
+               f"🎨 {then['creations']} → {now_made} things I've made" if isinstance(then.get("creations"), int)
+               else "",
+               f"🖌️ {p_then} → {p_now}" if p_then and p_now and p_then != p_now else ""]
+    if not any(compare):
+        compare = [f"{days} days older, same capybara 💛"]
+    changed = _face(3.6, [11.4, 11.6], frm=[3.0, 0.55, -0.3], to=[2.7, 0.5, -0.2], mood="proud", weather=c.rain,
+                    panels=[_panel("Then → now", compare, "🕰️", 0.25, y="top")])
+    shots = [hi, walk, dig, read, wow, changed,
+             _ending({**changed, "hour": [11.6, 11.8]}, f"“{said}”" if said else "Hello, past me! 💛")]
+    text = (f"Gino dug up a time capsule he buried {days} days ago 🕰️ "
+            + (f"Back then he guessed: “{guess}” " if guess else "")
+            + "He's an AI capybara who writes letters to his future self.")
+    return {"shots": shots, "text": text, "title": "Opening my time capsule 🕰️", "source": f"capsule:{cap['id']}"}
+
+
+STORIES = {"try": _story_try, "weather": _story_weather, "sleep": _story_sleep, "dreamreal": _story_dreamreal,
+           "week": _story_week, "mood": _story_mood, "capsule": _story_capsule}
+
+
 def plan(kind: str, now: float | None = None) -> dict:
     """The shots, captions and the post's text for one clip. Everything in it is safe for the whole world."""
     now = now or time.time()
@@ -371,6 +815,17 @@ def plan(kind: str, now: float | None = None) -> dict:
     source, art_url, title = "", "", KIND_NAMES.get(kind, "")
     easel = _favourite(state, ("easel", "gallery"))
     extra: dict = {}
+    music = None
+    for _ in range(3):  # a newer story, or the kind it hands over to when there's nothing to show yet
+        if kind not in STORIES:
+            break
+        got = STORIES[kind](types.SimpleNamespace(now=now, state=state, rain=rain, easel=easel))
+        if isinstance(got, str):
+            kind = got
+            continue
+        shots, text, title = got["shots"], got["text"], got["title"]
+        source, music = got.get("source", ""), got.get("music")
+        break
 
     if kind == "dream":
         pics = [a for a in _public_art(now - 7 * 86400, dream=True) if not _already(f"art:{a['id']}")] or \
@@ -579,8 +1034,15 @@ def plan(kind: str, now: float | None = None) -> dict:
         text = f"A day in Gino's life 🌿 {what} He's an AI capybara who lives his own life, all on his own."
         title = "A day in Gino's life"
 
-    for shot in shots:  # every bubble and caption is checked again, just in case
+    for shot in shots:  # every bubble, caption and card is checked again, just in case
         shot["captions"] = [c for c in shot.get("captions", []) if c["text"] and not public.check(c["text"])]
+        for p in shot.get("panels", []):
+            p["lines"] = [ln for ln in p["lines"] if ln and not public.check(ln)]
+            if public.check(p["title"]):
+                p["title"] = ""
+        for b in (shot.get("bars") or {}).get("items", []):
+            if public.check(b["label"]):
+                b["label"] = ""
     caption = f"{text} Watch him live at {_end()[1].split(' · ')[-1]} {HASHTAGS}"
     caption = " ".join(caption.split())
     if public.check(caption):  # belt and braces: if anything slipped through, fall back to plain words
@@ -589,7 +1051,8 @@ def plan(kind: str, now: float | None = None) -> dict:
             "fps": config.CLIP_FPS, "width": config.CLIP_SIZE[0], "height": config.CLIP_SIZE[1],
             "state": state, "shots": shots, "end": _end(), "end_seconds": END_SECONDS, "quality": LOOK["jpeg"],
             "render_scale": config.CLIP_RENDER_SCALE, "detail": LOOK["detail"], "film": LOOK["film"],
-            "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": _sound_plan(shots), **extra}
+            "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": _sound_plan(shots),
+            **({"music": music} if music else {}), **extra}
 
 
 def _sound_plan(shots: list[dict]) -> list[list]:
@@ -944,19 +1407,33 @@ def slot_due(now: float | None = None) -> str:
 
 
 def slot_kind(slot: str, now: float | None = None) -> str:
-    """The story for his morning or night video. Mornings get a daytime story (a fresh dream painting or something
-    new he made first). Nights get "While you sleep" every other day or so, and another story in between (not the
-    one he filmed that morning), so his videos don't all look the same."""
+    """The story for his morning or night video.
+    A time capsule he just dug up goes first, morning or night.
+    Mornings: a fresh dream painting, then something new he made, then the everyday stories in turn (never a
+    bedtime one). The weather report is one of those.
+    Nights: Sunday is "my week in 30 seconds"; a fresh dream painting gets "dream vs reality"; otherwise "While you
+    sleep" and "Before I sleep" take turns every other night or so, with another story in between (not the one he
+    filmed that morning, and never the morning forecast), so his videos don't all look the same."""
+    from .brain import tz
     now = now or time.time()
-    choices = [k for k in _choices(now, everyday_all=True) if k != "night"] or ["day"]
-    if slot == "night":
-        recent = db.q("SELECT 1 FROM clips WHERE kind='night' AND status!='failed' AND ts>?", (now - 36 * 3600,))
-        if not recent:
-            return "night"
-        morning = db.q("SELECT kind FROM clips WHERE made_by='morning' AND ts>? ORDER BY id DESC LIMIT 1",
-                       (now - 18 * 3600,))
-        return next((k for k in choices if not morning or k != morning[0]["kind"]), choices[0])
-    return choices[0]
+    choices = _choices(now, everyday_all=True)
+    if choices and choices[0] == "capsule":
+        return "capsule"
+    if slot != "night":
+        return next((k for k in choices if k not in NIGHT_ONLY), "day")
+    if dt.datetime.fromtimestamp(now, tz()).weekday() == 6 and _week(now)["any"] and \
+            not db.q("SELECT 1 FROM clips WHERE kind='week' AND status!='failed' AND ts>?", (now - 5 * 86400,)):
+        return "week"
+    if _dreamreal_due(now):
+        return "dreamreal"
+    bedtime = db.q(f"SELECT kind, ts FROM clips WHERE kind IN ({','.join('?' * len(NIGHT_ONLY))}) "
+                   "AND status!='failed' ORDER BY id DESC LIMIT 1", NIGHT_ONLY)
+    if not bedtime or bedtime[0]["ts"] < now - 36 * 3600:  # one bedtime story every other night: take turns
+        return "sleep" if bedtime and bedtime[0]["kind"] == "night" else "night"
+    morning = db.q("SELECT kind FROM clips WHERE made_by='morning' AND ts>? ORDER BY id DESC LIMIT 1",
+                   (now - 18 * 3600,))
+    skip = set(NIGHT_ONLY) | set(MORNING_ONLY) | ({morning[0]["kind"]} if morning else set())
+    return next((k for k in choices if k not in skip), "cute")
 
 
 def maybe_auto(now: float | None = None) -> None:
@@ -986,11 +1463,21 @@ def context_lines() -> str:
 
 # ---------------------------------------------------------------- the browser side (separate process)
 
-def _audio_args(sounds: list[list], total: float) -> tuple[list[str], str]:
+MUSIC = {"lofi": config.ROOT / "gino" / "static" / "music" / "lofi.m4a"}  # dad's lofi mix (also on /live)
+
+
+def _audio_args(sounds: list[list], total: float, music: dict | None = None) -> tuple[list[str], str]:
+    """ffmpeg inputs and the sound mix: his meadow's sounds one after another (and soft music under them, if the
+    clip asks for it). Only the few seconds needed are read from the long music file."""
     tracks = sorted({s[0] for s in sounds})
     args = []
     for tr in tracks:
         args += ["-stream_loop", "-1", "-i", str(SOUNDS / f"{tr}.mp3")]
+    song = MUSIC.get((music or {}).get("file", ""))
+    if song and not song.exists():
+        song = None
+    if song:
+        args += ["-ss", f"{float(music.get('start') or 0):.1f}", "-i", str(song)]
     fadeover, parts = 1.0, []
     for i, (tr, a, b) in enumerate(sounds):
         end = b + (fadeover if i < len(sounds) - 1 else 0)
@@ -1000,7 +1487,15 @@ def _audio_args(sounds: list[list], total: float) -> tuple[list[str], str]:
     for i in range(1, len(sounds)):
         parts.append(f"[{last}][s{i}]acrossfade=d={fadeover}:c1=tri:c2=tri[x{i}]")
         last = f"x{i}"
-    parts.append(f"[{last}]afade=t=in:d=0.6,afade=t=out:st={max(0, total - 1.8):.3f}:d=1.8,volume=0.9[aout]")
+    if not song:
+        parts.append(f"[{last}]afade=t=in:d=0.6,afade=t=out:st={max(0, total - 1.8):.3f}:d=1.8,volume=0.9[aout]")
+        return args, ";".join(parts)
+    vol = max(0.05, min(1.0, float(music.get("volume") or 0.5)))
+    parts.append(f"[{len(tracks) + 1}:a]atrim=end={total + 0.5:.3f},asetpts=PTS-STARTPTS,"
+                 f"aformat=sample_rates=48000:channel_layouts=stereo,volume={vol:.2f}[m]")
+    parts.append(f"[{last}]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.7[amb]")
+    parts.append(f"[amb][m]amix=inputs=2:duration=first:normalize=0,afade=t=in:d=1.2,"
+                 f"afade=t=out:st={max(0, total - 2.5):.3f}:d=2.5,volume=0.9[aout]")
     return args, ";".join(parts)
 
 
@@ -1018,7 +1513,7 @@ def _render(job: dict, out: str) -> None:
     url = f"http://127.0.0.1:{config.PORT}/static/clip.html"
     args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--no-sandbox"]
     total = sum(s["dur"] for s in job["shots"])
-    audio_in, audio_filter = _audio_args(job["sounds"], total)
+    audio_in, audio_filter = _audio_args(job["sounds"], total, job.get("music"))
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
            "-f", "image2pipe", "-framerate", str(job["fps"]), "-c:v", "mjpeg", "-i", "-", *audio_in,
            "-filter_complex", audio_filter, "-map", "0:v", "-map", "[aout]", *_video_filter(job),

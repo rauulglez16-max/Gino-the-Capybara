@@ -171,7 +171,11 @@ CLIP_TOOL = _t(
     "you made of a dream: only drawings already on your public website), 'made' (the newest thing you built or "
     "painted), 'cute' (quick cuts of you sitting, rolling, stretching, dancing, soaking, napping), 'tour' (you show "
     "visitors round your favourite things and their stories), 'grow' (your meadow starts empty and everything you "
-    "built pops up in the order you made it). Do the thing first (build it, paint it, publish it), then film it. Add a caption in your own words if "
+    "built pops up in the order you made it), 'try' (you try a new hobby for the first time, flops and all), "
+    "'weather' (you report the weather in your meadow, in your seasonal outfit), 'sleep' (a slow, cosy bedtime with "
+    "rain and soft music), 'dreamreal' (last night's dream painting next to what really happened today), 'week' "
+    "(your week in 30 seconds), 'mood' (your mood bars, why you feel how you feel, and what you do about it), "
+    "'capsule' (you open a time capsule and meet past you). Do the thing first (build it, paint it, publish it), then film it. Add a caption in your own words if "
     "you like: anyone on the internet can read it, so the same privacy rules as your website apply. Dad looks at "
     "your videos and decides what goes on TikTok. One a day is plenty.",
     {"story": {"type": "string", "enum": list(clips.KINDS)},
