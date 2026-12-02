@@ -7,7 +7,7 @@ import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import (artstyle, budget, capsules, clips, comic, config, continuity, db, dreams, duck, inside, inventions,
+from . import (artstyle, budget, buildings, capsules, clips, comic, config, continuity, db, dreams, duck, inside, inventions,
                keepsakes, mastery, museum, news, public, shop, social, tools, vitals)
 
 log = logging.getLogger("gino.brain")
@@ -186,6 +186,7 @@ def context(body: dict, turn: bool = False) -> str:
         if extra:
             lines.append(extra)
     lines.append(museum.context_lines())
+    lines.append(buildings.context_lines())
     if turn:
         lines.append(comic.context_lines(now))
     if duck.enabled():

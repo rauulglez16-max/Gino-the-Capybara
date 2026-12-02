@@ -16,7 +16,7 @@ import pytest  # noqa: E402
 from gino import config, db  # noqa: E402
 
 TABLES = ("memories", "journal", "goals", "habitat", "creations", "chat", "events", "spend", "posts", "dreams", "kv", "duck_chat",
-          "inventions", "art_periods", "capsules", "museum", "comics")
+          "inventions", "art_periods", "capsules", "museum", "comics", "buildings")
 
 
 @pytest.fixture(autouse=True)
