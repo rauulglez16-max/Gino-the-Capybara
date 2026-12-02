@@ -203,10 +203,91 @@ function appleBasket() { const g = new THREE.Group(); g.add(mesh(new THREE.Cylin
   const h = mesh(new THREE.TorusGeometry(0.33, 0.025, 6, 20, Math.PI), M('#a9773e')); h.position.y = 0.3; g.add(h); return g; }
 
 
+// ---------------------------------------------------------------- his advent row (1-25 December)
+// One little Christmas thing a day, chosen by Gino (see gino/advent.py). They fill a little square near his tree, with a
+// small wooden sign that counts the days, so people watching see the row grow until Christmas.
+const ADVENT_COLS = ['#d62f2f', '#2f6fd6', '#2f8f4e', '#c23ab0', '#f2c14e', '#e8e8f0', '#e0682e'];
+function starShape(big, small) { const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + Math.PI / 2, rr = i % 2 ? small : big; sh[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); } return sh; }
+function stake(h, c = '#7a5230') { return mesh(new THREE.CylinderGeometry(0.025, 0.03, h, 6), M(c, { roughness: 0.9 }), [0, h / 2, 0]); }
+const ADVENT = {
+  bauble(c) { const g = new THREE.Group(); g.add(mesh(new THREE.SphereGeometry(0.2, 20, 14), M(c, { metalness: 0.65, roughness: 0.18 }), [0, 0.2, 0]));
+    g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), M('#e6c34a', { metalness: 0.8, roughness: 0.3 }), [0, 0.42, 0]));
+    const loop = mesh(new THREE.TorusGeometry(0.035, 0.01, 6, 12), M('#e6c34a', { metalness: 0.8 }), [0, 0.48, 0]); g.add(loop); return g; },
+  star() { const g = new THREE.Group(); g.add(stake(0.45));
+    const st = mesh(new THREE.ExtrudeGeometry(starShape(0.2, 0.08), { depth: 0.05, bevelEnabled: false }), glowM('#ffd447', 1.6), [0, 0.6, -0.025]); g.add(st);
+    tickers.push(t => { st.rotation.y = Math.sin(t * 0.9 + g.id) * 0.6; }); return g; },
+  present(c, i) { return present(c, ADVENT_COLS[(i + 4) % ADVENT_COLS.length], [0.34, 0.3 + (i % 3) * 0.05, 0.34]); },
+  candle(c) { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.03, 16), M('#e6c34a', { metalness: 0.7, roughness: 0.3 }), [0, 0.015, 0]));
+    g.add(mesh(new THREE.CylinderGeometry(0.065, 0.07, 0.34, 14), M(c === '#e8e8f0' ? '#f4ecd8' : c, { roughness: 0.7 }), [0, 0.2, 0]));
+    const geo = new THREE.SphereGeometry(0.035, 10, 8); geo.scale(1, 1.9, 1); const f = mesh(geo, glowM('#ffb347', 2.4), [0, 0.42, 0]); f.castShadow = false; g.add(f);
+    tickers.push(t => { const k = 1 + Math.sin(t * 13 + g.id) * 0.08 + Math.sin(t * 7.3) * 0.05; f.scale.set(1, k, 1); f.material.emissiveIntensity = 2 + Math.sin(t * 11 + g.id) * 0.5; }); return g; },
+  snowman(c) { const s = buildItem({ id: 9100, kind: 'snowman', name: 'snowman', color: c }); s.scale.setScalar(0.28); s.rotation.y = 0; return s; },
+  'candy cane'() { const g = new THREE.Group(), a = candyCane(0.45); a.scale.setScalar(0.85); g.add(a); return g; },
+  lights() { const g = new THREE.Group(); for (const x of [-0.28, 0.28]) { const p = stake(0.55); p.position.x = x; g.add(p); }
+    g.add(lightString(new THREE.Vector3(-0.28, 0.55, 0), new THREE.Vector3(0.28, 0.55, 0), 0.14, 7)); return g; },
+  wreath() { const g = new THREE.Group(); g.add(stake(0.35));
+    const w = mesh(new THREE.TorusGeometry(0.17, 0.06, 8, 22), M('#2f6b3a', { roughness: 0.95 }), [0, 0.52, 0]); g.add(w);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283; g.add(mesh(new THREE.SphereGeometry(0.025, 8, 6), M('#d42a2a', { roughness: 0.4 }), [Math.cos(a) * 0.17, 0.52 + Math.sin(a) * 0.17, 0.06])); }
+    for (const s2 of [-1, 1]) { const b = mesh(new THREE.TorusGeometry(0.045, 0.016, 6, 12), M('#c8202a'), [s2 * 0.05, 0.36, 0.06]); b.rotation.z = s2 * 0.7; g.add(b); } return g; },
+  stocking(c) { const g = new THREE.Group(), wood = M('#7a5230', { roughness: 0.9 }); g.add(stake(0.7));
+    g.add(mesh(new THREE.BoxGeometry(0.3, 0.035, 0.035), wood, [0.1, 0.68, 0]));
+    const red = M(c === '#e8e8f0' || c === '#f2c14e' ? '#c8202a' : c, { roughness: 0.9 });
+    g.add(mesh(new THREE.BoxGeometry(0.11, 0.22, 0.08), red, [0.2, 0.5, 0])); g.add(mesh(new THREE.BoxGeometry(0.16, 0.08, 0.08), red, [0.24, 0.37, 0]));
+    g.add(mesh(new THREE.BoxGeometry(0.13, 0.06, 0.1), M('#f5f5f5', { roughness: 1 }), [0.2, 0.62, 0])); return g; },
+  gingerbread() { const g = new THREE.Group(), dough = M('#a8642e', { roughness: 0.85 }), icing = M('#fbf7ee', { roughness: 0.5 });
+    const body = new THREE.SphereGeometry(0.2, 16, 10); body.scale(1.25, 0.8, 0.28); g.add(mesh(body, dough, [0, 0.2, 0]));
+    const head = new THREE.SphereGeometry(0.12, 14, 10); head.scale(1.2, 0.9, 0.3); g.add(mesh(head, dough, [0.27, 0.3, 0]));
+    g.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), dough, [0.22, 0.4, 0]));
+    for (const [x, y] of [[0.3, 0.33], [-0.05, 0.24], [0.05, 0.24], [0.15, 0.24]]) g.add(mesh(new THREE.SphereGeometry(0.018, 6, 5), icing, [x, y, 0.06]));
+    g.add(mesh(new THREE.BoxGeometry(0.4, 0.04, 0.12), M('#8a5a3a'), [0.05, 0.02, -0.03])); g.rotation.x = -0.12; return g; },
+  bell() { const g = new THREE.Group(), gold = M('#e6b93a', { metalness: 0.85, roughness: 0.25 });
+    const pts = [[0, 0.4], [0.06, 0.39], [0.1, 0.33], [0.12, 0.22], [0.16, 0.08], [0.2, 0.02], [0.19, 0]].map(([x, y]) => new THREE.Vector2(x, y));
+    const b = mesh(new THREE.LatheGeometry(pts, 20), gold); b.material.side = THREE.DoubleSide; g.add(b);
+    g.add(mesh(new THREE.SphereGeometry(0.04, 8, 6), gold, [0, 0.03, 0]));
+    for (const s2 of [-1, 1]) { const bow = mesh(new THREE.TorusGeometry(0.05, 0.018, 6, 12), M('#c8202a'), [s2 * 0.06, 0.43, 0]); bow.rotation.set(0, 0, s2 * 0.7); g.add(bow); }
+    tickers.push(t => { b.rotation.z = Math.sin(t * 2.2 + g.id) * 0.06; }); return g; },
+  lantern() { const g = new THREE.Group(), dark = M('#2b2b33', { metalness: 0.4, roughness: 0.5 });
+    g.add(mesh(new THREE.BoxGeometry(0.24, 0.03, 0.24), dark, [0, 0.015, 0]));
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.add(mesh(new THREE.BoxGeometry(0.02, 0.3, 0.02), dark, [x * 0.11, 0.18, z * 0.11]));
+    g.add(mesh(new THREE.BoxGeometry(0.2, 0.26, 0.2), new THREE.MeshStandardMaterial({ color: '#fff2cc', emissive: '#ffb347', emissiveIntensity: 1.1, transparent: true, opacity: 0.85, roughness: 0.2 }), [0, 0.17, 0]));
+    const roof = mesh(new THREE.ConeGeometry(0.18, 0.12, 4), dark, [0, 0.39, 0]); roof.rotation.y = Math.PI / 4; g.add(roof);
+    g.add(mesh(new THREE.TorusGeometry(0.05, 0.01, 6, 12), dark, [0, 0.47, 0])); return g; },
+};
+function adventSign(n) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#9a6a42'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#6b4526'; x.lineWidth = 8; x.strokeRect(4, 4, 248, 120);
+  x.fillStyle = '#fff6e0'; x.textAlign = 'center'; x.font = 'bold 38px Georgia, serif'; x.fillText('Advent', 128, 52);
+  x.font = 'bold 34px Georgia, serif'; x.fillText(`${n} of 25`, 128, 100);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const g = new THREE.Group(), wood = M('#7a5230', { roughness: 0.9 });
+  g.add(mesh(new THREE.BoxGeometry(0.06, 0.8, 0.06), wood, [0, 0.4, 0]));
+  const face = mesh(new THREE.BoxGeometry(0.62, 0.31, 0.04), [wood, wood, wood, wood, new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 }), wood], [0, 0.78, 0.04]); g.add(face);
+  return g;
+}
+function adventRow() {
+  const g = new THREE.Group(), built = new Map(); let sign = null, sig = '';
+  return {
+    group: g,
+    fill(list) {
+      const s = list.map(i => i.day + i.kind).join('|'); if (s === sig) return; sig = s;
+      const want = new Set(list.map(i => i.day + ':' + i.kind));
+      for (const [k, o] of built) if (!want.has(k)) { g.remove(o); built.delete(k); }
+      list.forEach((it, i) => {
+        const k = it.day + ':' + it.kind; let o = built.get(k);
+        if (!o) { const make = ADVENT[it.kind]; if (!make) return; o = new THREE.Group(); o.add(make(ADVENT_COLS[(it.day * 3) % ADVENT_COLS.length], it.day)); g.add(o); built.set(k, o); }
+        const row = Math.floor(i / 5), col = i % 5;   // a little square of five rows of five, a bit bigger than life
+        o.scale.setScalar(1.6); o.position.set((col - 2) * 0.85 + (row % 2) * 0.3, 0, (2 - row) * 0.85); o.rotation.y = ((it.day * 37) % 9 - 4) * 0.08;
+      });
+      if (sign) g.remove(sign);
+      sign = adventSign(list.length); sign.scale.setScalar(1.5); sign.position.set(-2.9, 0, 1.5); sign.rotation.y = 0.35; g.add(sign);
+    },
+  };
+}
+
 // ---------------------------------------------------------------- putting it all in his world
 // Each piece asks for one free spot. Spots are picked near the middle of the things Gino has built, at least a
 // cell and a bit away from any of them, so nothing ends up inside his house or on his bed.
-function pieces(look, lite) {
+function pieces(look, lite, advent) {
   const P = [];
   const add = (make, opts = {}) => P.push({ make, ...opts });
   if (look === 'christmas') {
@@ -216,6 +297,7 @@ function pieces(look, lite) {
     add(() => buildItem({ id: 9001, kind: 'snowman', name: 'snowman', color: '#2f8f4e' }));
     add(() => { const g = new THREE.Group(), a = candyCane(1.3), b = candyCane(1.3); a.position.set(-1.4, 0, 0); b.position.set(1.4, 0, 0); b.rotation.y = Math.PI; g.add(a, b);
       g.add(lightString(new THREE.Vector3(-1.4, 1.45, 0), new THREE.Vector3(1.4, 1.45, 0), 0.35, 11)); return g; }, { room: 1.6 });
+    add(() => advent.group, { room: 3.4, squeeze: 2.2 });   // his advent row: it fills up a day at a time (see adventRow)
   } else if (look === 'winter') {
     add(() => buildItem({ id: 9002, kind: 'snowman', name: 'snowman', color: '#3f6fd6' }));
     if (!lite) add(() => { const s = buildItem({ id: 9003, kind: 'snowman', name: 'snowman', color: '#d9534f' }); s.scale.setScalar(0.75); return s; });
@@ -251,7 +333,8 @@ function pieces(look, lite) {
 export function seasonDecor({ scene, gino, look, lite, ground, cellX, cellZ, GW, GH }) {
   groundY = ground;
   const group = new THREE.Group(); group.name = 'season'; scene.add(group);
-  const list = pieces(look, lite), objs = list.map(p => { const o = p.make(); o.visible = false; group.add(o); return o; });
+  const advent = look === 'christmas' ? adventRow() : null;
+  const list = pieces(look, lite, advent), objs = list.map(p => { const o = p.make(); o.visible = false; group.add(o); return o; });
   const extra = [];   // things that go with his pond or the sky, not on a spot of their own
   let sig = '', worn = [];
   if (look === 'spring') {
@@ -273,11 +356,13 @@ export function seasonDecor({ scene, gino, look, lite, ground, cellX, cellZ, GW,
       spots.sort((a, b) => a[2] - b[2]);
       const used = [];
       list.forEach((p, i) => {
-        const o = objs[i], room = p.room || 0.8;
+        const o = objs[i];
+        let room = p.room || 0.8;
         const free = ([x, y]) => taken.every(([tx, ty, ts]) => Math.hypot(x - tx, y - ty) >= 0.9 + room * 0.5 + (ts - 1) * 0.5) && used.every(([ux, uy, ur]) => Math.hypot(x - ux, y - uy) >= ur + room * 0.6);
         let spot = null;
         if (p.near !== undefined && used[p.near]) { const [ux, uy] = used[p.near]; spot = [ux + 0.9, uy + 0.6]; }
         else spot = spots.find(free);
+        if (!spot && p.squeeze) { room = p.squeeze; spot = spots.find(free); }   // a crowded meadow: make do with less room
         if (!spot) { o.visible = false; used.push([-99, -99, 0]); return; }
         used.push([spot[0], spot[1], room]);
         const x = cellX(spot[0]), z = cellZ(spot[1]);
@@ -293,6 +378,8 @@ export function seasonDecor({ scene, gino, look, lite, ground, cellX, cellZ, GW,
         g.position.set(pond.position.x, -0.08, pond.position.z); group.add(g); extra.push({ pond: g });
       }
     },
+    // his advent row: one new thing a day from 1 to 25 December (empty the rest of the year)
+    advent(rows) { advent?.fill(rows || []); },
     // the outfit, on the sculpted Gino's head and neck (the old simple Gino keeps his own look)
     dress() {
       const G = gino.userData; if (!G.real || worn.length) return;
