@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { B, env, leaf, U } from './kit.js?v=2';
+import { B, env, leaf, U } from './kit.js?v=3';
 
 const snowU = { value: 0 };
 const leafMats = new Map();

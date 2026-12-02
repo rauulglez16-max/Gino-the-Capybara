@@ -2,7 +2,7 @@
 // world.js asks for a "look" (christmas, winter, spring, sakura, summer, autumn) from the server's calendar, places
 // the decorations on free spots of his meadow (never on top of his own things) and dresses the sculpted Gino.
 import * as THREE from 'three';
-import { buildItem } from './kit.js?v=2';
+import { buildItem } from './kit.js?v=3';
 
 export const LOOKS = ['christmas', 'winter', 'spring', 'sakura', 'summer', 'autumn'];
 const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o });
