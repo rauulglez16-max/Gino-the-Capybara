@@ -12,6 +12,7 @@ import { seasonDecor, LOOKS } from './seasons.js';
 import { U, env, B, mat, geos, part, rng, windy, buildItem, buildGino, textSprite, waterMat as sharedWater, ripples } from './kit.js?v=2';   // ?v= makes phones that kept an old copy fetch the new one
 import * as RW from './realworld.js';
 import { createDuck } from './duck.js';
+import { makeToon } from './toon.js';
 
 // The Blender-made trees, cottage, rocks and mountains (realworld.js). Loaded once, before any world is built; if it
 // fails or takes too long, or ?oldworld is in the address, the world keeps its simple shapes.
@@ -87,7 +88,7 @@ export function createWorld(container, tooltip, opts = {}) {
   controls.addEventListener('end', () => { idleAt = performance.now() + 25000; });
 
   // post-processing: ambient shading in creases, soft glow on lights, then a gentle colour grade
-  let composer = null, bloom = null, gtao = null;
+  let composer = null, bloom = null, gtao = null, toon = null;
   const Grade = { uniforms: { tDiffuse: { value: null }, warmth: { value: 0.5 }, vig: { value: 0.32 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D tDiffuse; uniform float warmth; uniform float vig; varying vec2 vUv;
@@ -109,10 +110,14 @@ export function createWorld(container, tooltip, opts = {}) {
     composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(Grade));
   } catch (e) { console.warn('Post-processing unavailable', e); composer = null; }
   else if (opts.film) try {  // the video camera: no heavy effects, but smooth edges, soft glow and the same colour grade
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
+    toon = opts.film.toon ? makeToon(opts.film.toon, camera, scene) : null;   // a cartoon look (toon.js), or the real one
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthTexture: toon ? new THREE.DepthTexture(4, 4) : null }));
     composer.addPass(new RenderPass(scene, camera));
+    if (toon) composer.addPass(toon.grab);
     if (opts.film.glow) { bloom = new UnrealBloomPass(new THREE.Vector2(128, 128), 0.35, 0.7, 1.0); composer.addPass(bloom); }
-    composer.addPass(new OutputPass()); composer.addPass(new FXAAPass()); composer.addPass(new ShaderPass(Grade));
+    composer.addPass(new OutputPass()); composer.addPass(new FXAAPass());
+    if (toon) toon.passes.forEach(p => composer.addPass(p));
+    composer.addPass(new ShaderPass(Grade));
   } catch (e) { console.warn('Film effects unavailable', e); composer = null; }
 
   // ---------------------------------------------------------------- sky
@@ -844,6 +849,7 @@ export function createWorld(container, tooltip, opts = {}) {
     opts.director?.(t, dt);   // the clip maker (static/clip.html) steers the camera itself, shot by shot
     controls.update();
     sky.position.copy(camera.position);
+    toon?.tick();
     if (composer) composer.render(); else renderer.render(scene, camera);
     if (snapshot) { const cb = snapshot; snapshot = null; renderer.domElement.toBlob(cb, 'image/png'); }
   });
@@ -853,6 +859,7 @@ export function createWorld(container, tooltip, opts = {}) {
     if (!w || !h) return;
     camera.aspect = w / h; camera.fov = w / h < 0.9 ? 58 : 42; camera.updateProjectionMatrix();
     renderer.setSize(w, h); composer?.setPixelRatio(renderer.getPixelRatio()); composer?.setSize(w, h);
+    toon?.setSize(Math.round(w * renderer.getPixelRatio()), Math.round(h * renderer.getPixelRatio()));
   }
   new ResizeObserver(resize).observe(container); resize(); if (small) setQuality('low');
 
