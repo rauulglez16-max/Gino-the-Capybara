@@ -3,15 +3,17 @@
 //   'cel'       - a cartoon: flat patches of colour with soft steps of light and dark ink outlines
 //   'storybook' - a painted picture book: soft brush strokes, warm paper and light pencil lines
 //   'bright'    - a bright toy-like 3D cartoon: smooth and plush, extra colourful, thin soft outlines
+//   'flat'      - a flat TV cartoon: every surface one flat colour with a single shadow tone, thick black lines
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
-export const TOONS = ['cel', 'storybook', 'bright'];
+export const TOONS = ['cel', 'storybook', 'bright', 'flat'];
 const SETTINGS = {   // r: how big the brush is (smooths fur and small details away), the rest is how the picture is drawn
   cel: { r: 4, style: 0 },
   storybook: { r: 4, style: 1 },
   bright: { r: 3, style: 2 },
+  flat: { r: 2, style: 3, flatMats: true },
 };
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
@@ -100,6 +102,15 @@ const draw = style => ({
       c = mix(c, vec3(0.32, 0.22, 0.15), e * 0.6);
       vec2 d = vUv - 0.5; float frame = smoothstep(0.43, 0.6, max(abs(d.x) * 1.08, abs(d.y)) + (fbm(pix * 0.02) - 0.5) * 0.1);
       c = mix(c, vec3(0.97, 0.93, 0.83) * (0.94 + paper * 0.08), frame * 0.9);   // the page shows round the edge
+    #elif STYLE == 3
+      // flat TV cartoon: the surfaces are already flat colours (see flatten below); make them bold and clean, then
+      // ink every outline thick and black
+      vec3 h = rgb2hsv(c);
+      h.y = min(1.0, h.y * 1.35 + 0.05);
+      float v = h.z * 5.0; h.z = mix(h.z, (floor(v) + smoothstep(0.35, 0.65, fract(v))) / 5.0, 0.8) * 1.05;
+      c = hsv2rgb(h);
+      float e = max(max(edge(vUv, 2.2, 0.025, 0.35), edge(vUv, 1.4, 0.025, 0.35)), edge(vUv, 0.7, 0.025, 0.35));
+      c = mix(c, vec3(0.07, 0.06, 0.07), smoothstep(0.15, 0.6, e));
     #else
       // bright toy cartoon: smooth like a soft toy, sunny and very colourful, shadows tinted blue-violet, no lines
       vec3 h = rgb2hsv(c);
@@ -137,7 +148,30 @@ export function makeToon(style, camera, scene) {
   const a = new ShaderPass(brush(s.r)), b = new ShaderPass(draw(s.style));
   const grab = new DepthGrab(b.uniforms);
   const setSize = (w, h) => { a.uniforms.res.value.set(w, h); b.uniforms.res.value.set(w, h); };
+  // flat: swap every lit surface for a cartoon one (its own colour in full light, one flat tone in shadow); wind,
+  // snow and other tweaks on the original surface carry over
+  const ramp = new THREE.DataTexture(new Uint8Array([150, 150, 150, 255, 255, 255, 255, 255]), 2, 1);
+  ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
+  const swapped = new WeakMap(); let sky = null;
+  const flatten = m => {
+    if (!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) return m;
+    let t = swapped.get(m);
+    if (!t) {
+      t = new THREE.MeshToonMaterial({ color: m.color, map: m.map, gradientMap: ramp, vertexColors: m.vertexColors,
+        transparent: m.transparent, opacity: m.opacity, side: m.side, alphaTest: m.alphaTest, depthWrite: m.depthWrite,
+        emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity, fog: m.fog });
+      t.onBeforeCompile = m.onBeforeCompile; t.userData = m.userData;
+      const k = m.customProgramCacheKey.bind(m); t.customProgramCacheKey = () => k() + 'toon';
+      swapped.set(m, t); swapped.set(t, t);
+    }
+    return t;
+  };
   const tick = () => {
+    if (s.flatMats && !sky) {   // cartoon surfaces don't take light from the sky picture: a soft sky light stands in for it
+      sky = new THREE.HemisphereLight('#dcecff', '#f4f1ea', 1); scene.add(sky); }
+    if (sky) sky.intensity = (scene.environmentIntensity ?? 0.6) * 1.05;
+    if (s.flatMats) scene.traverseVisible(o => { if (o.isMesh && !o.userData.shell && o.material)
+      o.material = Array.isArray(o.material) ? o.material.map(flatten) : flatten(o.material); });
     b.uniforms.near.value = camera.near; b.uniforms.far.value = camera.far;
     // emoji, hearts and words in his world: solid in the distance picture, so lines behind them don't show through
     scene.traverseVisible(o => { const m = o.isSprite && o.material; if (m && !m.userData.toon) { m.userData.toon = true; m.depthWrite = true; m.alphaTest = 0.35; m.needsUpdate = true; } });
