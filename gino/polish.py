@@ -254,7 +254,7 @@ CARTOON_LOOK = "scale=1080:1920:flags=lanczos,eq=saturation=1.06"
 def make(src: str, out: str, script: dict, voice: str = "", cartoon: bool = False) -> None:
     seconds = _duration(src)
     lines = [{**l, "say": speakable(l.get("text", ""))} for l in (script or {}).get("lines", [])]
-    lines = [l for l in lines if l["say"]]
+    lines = [l for l in lines if l["say"] and not l.get("voiced")]  # lines he already says himself in the video
     with tempfile.TemporaryDirectory(prefix="gino-polish-") as tmp:
         spoken = _speak(voice, lines, tmp) if voice and lines else []
         starts = timing(lines, [s[1] for s in spoken], seconds) if spoken else []
