@@ -182,3 +182,16 @@ def test_the_server_polish_makes_a_tall_1080p_video(tmp_path):
     p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
                         "-of", "csv=p=0", str(out)], capture_output=True, text=True)
     assert p.stdout.strip() == "1080,1920"
+
+
+def test_cartoon_videos_keep_their_clean_colours(tmp_path):
+    assert polish._is_cartoon('{"style": "cartoon"}') and not polish._is_cartoon('{"kind": "day"}')
+    assert not polish._is_cartoon("") and not polish._is_cartoon("not json") and not polish._is_cartoon(None)
+    assert "vignette" not in polish.CARTOON_LOOK and "unsharp" not in polish.CARTOON_LOOK
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg isn't installed here")
+    src, out = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=720x1280:r=24:d=1.5",
+                    "-f", "lavfi", "-i", "sine=f=330:d=1.5", "-shortest", "-pix_fmt", "yuv420p", str(src)], check=True)
+    polish.make(str(src), str(out), {"lines": []}, voice="", cartoon=True)
+    assert out.exists() and out.stat().st_size > 1000

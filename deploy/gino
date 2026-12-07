@@ -334,11 +334,20 @@ urllib.request.urlopen(r, timeout=15)' && echo "Sent a test message. Check your 
           *) echo "usage: gino clips quality hd|basic|auto"; exit 1 ;;
         esac
         ;;
+      style)
+        case "${3:-}" in
+          cartoon) unset_setting GINO_CLIP_STYLE; systemctl restart gino
+              echo "🎨 New videos will be drawn as a cartoon (quick to film)." ;;
+          real) set_setting GINO_CLIP_STYLE real; systemctl restart gino
+              echo "🎬 New videos will film his 3D world, like his live page (slower to film)." ;;
+          *) echo "usage: gino clips style cartoon|real"; exit 1 ;;
+        esac
+        ;;
       status)
-        [ "$(setting GINO_CLIPS)" = "1" ] && echo "🎬 The video camera is ON ($( [ "$(setting GINO_CLIPS_PER_DAY)" = "0" ] && echo "only when you ask" || echo "one at $(setting GINO_CLIP_MORNING_HOUR | sed 's/^$/7/'):00 and one at $(setting GINO_CLIP_HOUR | sed 's/^$/19/'):00 by himself"), $(setting GINO_CLIP_LOOK | sed 's/^$/auto/') quality)" \
+        [ "$(setting GINO_CLIPS)" = "1" ] && echo "🎬 The video camera is ON ($( [ "$(setting GINO_CLIPS_PER_DAY)" = "0" ] && echo "only when you ask" || echo "one at $(setting GINO_CLIP_MORNING_HOUR | sed 's/^$/7/'):00 and one at $(setting GINO_CLIP_HOUR | sed 's/^$/19/'):00 by himself"), $(setting GINO_CLIP_LOOK | sed 's/^$/auto/') quality, $(setting GINO_CLIP_STYLE | sed 's/^$/cartoon/') style)" \
           || echo "The video camera is OFF (turn on with: gino clips on)"
         ;;
-      *) echo "usage: gino clips [status|on|test|daily on|off|times M N|quality hd|basic|off]"; exit 1 ;;
+      *) echo "usage: gino clips [status|on|test|daily on|off|times M N|quality hd|basic|style cartoon|real|off]"; exit 1 ;;
     esac
     ;;
   polish)
@@ -687,7 +696,7 @@ gino telegram    connect him to your phone (gino telegram test / gino telegram o
 gino whatsapp    connect him to your WhatsApp (gino whatsapp test / webhook / template / off)
 gino social      Bluesky posting: gino social setup | on | off | status
 gino photos      photos in his posts: gino photos on | test | off
-gino clips       his videos: gino clips on | test | daily on|off | times 7 19 | quality hd|basic | off
+gino clips       his videos: gino clips on | test | daily on|off | times 7 19 | quality hd|basic | style cartoon|real | off
 gino polish      who polishes his videos: gino polish server | pc | off (and: gino polish voice on/off)
 gino tiktok      send videos to TikTok: gino tiktok setup | mode | auto on/off | privacy | off
 gino shop        his shop: gino shop setup | on | off | sales | status
