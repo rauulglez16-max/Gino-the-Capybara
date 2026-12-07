@@ -323,6 +323,8 @@ Videos are **drawn as a cartoon**: a flat 2D Gino with thick lines and big eyes,
 version of his meadow with all his real things in their real spots, the real season, weather and time of day. Each
 one takes the server only a minute or two to film. To film his 3D world instead (like his live page, but much
 slower), use `gino clips style real`; `gino clips style cartoon` switches back.
+In the cartoon, Gino **says his speech bubbles out loud** in his own little voice (made on the server, free, no AI
+service). The server fetches the voice by itself the first time (about 60 MB); `gino clips voice off` turns it off.
 
 Videos are **full HD** (1080 × 1920, the size TikTok likes best). If your server ever feels too slow,
 `gino clips quality basic` switches to a smaller, quicker size (and `gino clips quality hd` switches back).
@@ -339,6 +341,7 @@ press **+**, pick the video, paste the caption, and before posting turn on **AI-
 | `gino clips times 7 19` | When his morning and night videos start (hours, 0 to 23: here 7am and 7pm) |
 | `gino clips quality hd` | Full HD videos with all the detail (the default). `basic` = the older, quicker look |
 | `gino clips style cartoon` | Draw his videos as a cartoon (the default). `real` = film his 3D world instead |
+| `gino clips voice off` | Cartoon Gino stops saying his speech bubbles out loud. `on` = his voice is back (the default) |
 | `gino clips off` | Stop filming. Videos already made stay on your private page |
 
 ### Polishing videos in FilmCraft on your PC ✨
