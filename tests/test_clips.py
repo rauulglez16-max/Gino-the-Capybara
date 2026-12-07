@@ -923,3 +923,16 @@ def test_a_rushed_line_is_said_quicker_not_dropped():
     _, parts = voice.mix([("a.wav", 1.0, 2.0, 1.3), ("b.wav", 3.5, 1.0)], 2, 16000)
     assert f"atempo={voice.TEMPO * 1.3:.4f}" in parts[0] and f"atempo={voice.TEMPO:.4f}" in parts[1]
     assert "adelay=3500" in parts[1]
+
+
+def test_gino_also_says_the_captions_in_his_own_words(monkeypatch):
+    from gino import voice
+    monkeypatch.setattr(clips.config, "CLIP_STYLE", "cartoon")
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    monkeypatch.setattr(voice, "ready", lambda: True)
+    job = clips.plan("cute")
+    said = [l["say"] for l in voice.lines(job)]
+    assert "Belly up!" in said  # a cute moment, in his own words
+    assert all(l.get("voiced") for l in clips.script(job)["lines"] if l["text"].startswith("Belly up"))
+    night = [l["say"] for l in voice.lines(clips.plan("night"))]
+    assert not any(s.startswith("Gino curls up") for s in night)  # the story lines stay silent

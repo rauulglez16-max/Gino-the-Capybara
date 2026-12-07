@@ -5,7 +5,8 @@ cartoon character (the voice dad picked, "A: Bright"). No AI service and nothing
 the voice by itself the first time it's needed; until it's there (or if it can't be fetched), videos are made as
 before, just without his voice. `gino clips voice off` turns it off.
 
-Only the words in his speech bubbles are spoken, and they went through public.check() when the clip was planned.
+Only his speech bubbles and the captions in his own words are spoken, and they went through public.check() when the
+clip was planned.
 """
 import logging
 import os
@@ -123,11 +124,11 @@ def speakable(text: str) -> str:
 
 
 def lines(job: dict) -> list[dict]:
-    """His speech bubbles, in order: {shot, caption, at (seconds into the video), say}."""
+    """His speech bubbles (and the captions in his own words), in order: {shot, caption, at (seconds into the video), say}."""
     out, t = [], 0.0
     for si, s in enumerate(job.get("shots", [])):
         for ci, c in enumerate(s.get("captions", [])):
-            if c.get("style") == "speech" and speakable(c.get("text")):
+            if (c.get("style") == "speech" or c.get("his")) and speakable(c.get("text")):
                 out.append({"shot": si, "caption": ci, "at": t + float(c.get("at") or 0) + 0.1,
                             "say": speakable(c["text"])})
         t += s["dur"]
