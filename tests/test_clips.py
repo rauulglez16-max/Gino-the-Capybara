@@ -916,3 +916,10 @@ def test_no_voice_says_why(monkeypatch, tmp_path):
 
 
 NAME_ONNX = "en-us-kathleen-low.onnx"
+
+
+def test_a_rushed_line_is_said_quicker_not_dropped():
+    from gino import voice
+    _, parts = voice.mix([("a.wav", 1.0, 2.0, 1.3), ("b.wav", 3.5, 1.0)], 2, 16000)
+    assert f"atempo={voice.TEMPO * 1.3:.4f}" in parts[0] and f"atempo={voice.TEMPO:.4f}" in parts[1]
+    assert "adelay=3500" in parts[1]
