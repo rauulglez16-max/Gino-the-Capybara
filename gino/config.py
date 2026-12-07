@@ -137,6 +137,8 @@ def _clip_style(wanted: str) -> str:
 
 
 CLIP_STYLE = _clip_style(os.environ.get("GINO_CLIP_STYLE", "cartoon"))
+# cartoon Gino says his speech bubbles out loud (gino/voice.py); `gino clips voice off` turns it off
+CLIP_VOICE = os.environ.get("GINO_CLIP_VOICE", "1").strip().lower() not in ("0", "off", "no", "false")
 CLIP_LOOK = _clip_look(os.environ.get("GINO_CLIP_LOOK", "auto").strip().lower(), _memory_gb(), os.cpu_count() or 1)
 CLIP_SIZE = (1080, 1920) if CLIP_LOOK == "hd" else (720, 1280)  # 9:16, the shape of a phone screen
 # the 3D is drawn smaller, then stretched to fit (much quicker without a graphics card); the words stay full size

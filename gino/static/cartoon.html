@@ -202,7 +202,9 @@ function actors(s, t) {
   // talking (his words in a bubble)
   for (const c of s.captions || []) if (c.style === 'speech') {
     const a0 = s.t0 + (c.at || 0), a1 = c.until ? s.t0 + c.until : s.t1 - 0.3;
-    if (t > a0 && t < Math.min(a1, a0 + 0.25 + String(c.text).length * 0.07) && !o.face.closed) o.talk = 0.1 + Math.abs(Math.sin(t * 13)) * 0.9;
+    // with his voice, his mouth moves exactly while he says it (said: [delay, seconds]); without, for a guessed time
+    const [from, to] = c.said ? [a0 + c.said[0], a0 + c.said[0] + c.said[1]] : [a0, Math.min(a1, a0 + 0.25 + String(c.text).length * 0.07)];
+    if (t > from && t < to && !o.face.closed) o.talk = 0.1 + Math.abs(Math.sin(t * 13)) * 0.9;
   }
   // in the water: only his head and shoulders show above it
   let water = '';
