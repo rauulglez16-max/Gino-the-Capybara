@@ -100,10 +100,18 @@ def maybe_polish(now: float | None = None) -> int | None:
     return None
 
 
+def _is_cartoon(job: str | None) -> bool:
+    """Was this video drawn as a cartoon (clips.py, job["style"])?"""
+    try:
+        return (json.loads(job) if job else {}).get("style") == "cartoon"
+    except (ValueError, AttributeError):
+        return False
+
+
 def _polish(cid: int) -> None:
     with _lock, clips._busy:  # never at the same time as filming: the server only has two small processors
         started = time.time()
-        rows = db.q("SELECT kind, script, polished FROM clips WHERE id=?", (cid,))
+        rows = db.q("SELECT kind, script, polished, job FROM clips WHERE id=?", (cid,))
         src = clips.path(cid, raw=True)
         if not rows or not src or rows[0]["polished"]:
             db.x("UPDATE clips SET polish_note='' WHERE id=? AND polish_note=?", (cid, WORKING))
@@ -121,7 +129,8 @@ def _polish(cid: int) -> None:
             p = subprocess.Popen(["nice", "-n", "10", sys.executable, "-m", "gino.polish", "make", str(src), str(out)],
                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errf,
                                  cwd=str(config.ROOT), start_new_session=True)
-            p.stdin.write(json.dumps({"script": script, "voice": narrator()}).encode()); p.stdin.close()
+            p.stdin.write(json.dumps({"script": script, "voice": narrator(), "cartoon": _is_cartoon(rows[0]["job"])}).encode())
+            p.stdin.close()
             stopped = _wait(p)
             _part(out).unlink(missing_ok=True)  # half-written video left by a polish that was stopped
             if stopped:  # a new video wants the camera: it goes first, and this one is polished again later
@@ -237,9 +246,12 @@ LOOK = ("scale=1080:1920:flags=lanczos,"
         "colorbalance=rs=0.02:bs=-0.03:rm=0.02:bm=-0.02:rh=0.04:gh=0.015:bh=-0.03,"
         "vignette=angle=PI/9,"
         "unsharp=5:5:0.7:5:5:0.0")
+# cartoon videos keep their flat, clean colours and crisp lines: no colour cast, vignette or sharpening (it rings
+# around ink lines), just a touch more colour
+CARTOON_LOOK = "scale=1080:1920:flags=lanczos,eq=saturation=1.06"
 
 
-def make(src: str, out: str, script: dict, voice: str = "") -> None:
+def make(src: str, out: str, script: dict, voice: str = "", cartoon: bool = False) -> None:
     seconds = _duration(src)
     lines = [{**l, "say": speakable(l.get("text", ""))} for l in (script or {}).get("lines", [])]
     lines = [l for l in lines if l["say"]]
@@ -257,7 +269,7 @@ def make(src: str, out: str, script: dict, voice: str = "") -> None:
                          f"adelay={int(start * 1000)}:all=1,apad[v{n}]")
             voices.append(f"[v{n}]")
         fade = f"fade=t=in:st=0:d=0.35,fade=t=out:st={max(0, seconds - 0.5):.2f}:d=0.5"
-        parts.append(f"[0:v]{LOOK},{fade},format=yuv420p[vout]")
+        parts.append(f"[0:v]{CARTOON_LOOK if cartoon else LOOK},{fade},format=yuv420p[vout]")
         tail = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
         if voices:
             parts.append(f"{''.join(voices)}amix=inputs={len(voices)}:normalize=0,volume=1.9,"
@@ -279,7 +291,7 @@ if __name__ == "__main__":
     config.first_to_go()  # heavy helper: if memory runs short, this goes before Gino does
     if sys.argv[1:2] == ["make"] and len(sys.argv) == 4:  # used by _polish(): the job comes on stdin
         job = json.loads(sys.stdin.read() or "{}")
-        make(sys.argv[2], sys.argv[3], job.get("script") or {}, job.get("voice") or "")
+        make(sys.argv[2], sys.argv[3], job.get("script") or {}, job.get("voice") or "", bool(job.get("cartoon")))
     elif sys.argv[1:2] == ["status"]:
         print(json.dumps({"mode": mode(), "narrator": bool(narrator()), "can_polish": available()}))
     else:
