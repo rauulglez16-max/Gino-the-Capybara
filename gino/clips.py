@@ -252,6 +252,17 @@ def _say(text: str, at: float = 0.3, until: float | None = None) -> dict:
     return c
 
 
+HIS_WORDS = {"Snack time 🍉", "Just vibing 🌿"}  # the day video's spare lines, said by Gino himself
+
+
+def _line(text: str, at: float) -> dict:
+    """A caption along the bottom. Marked "his" when it's in Gino's own words, so cartoon Gino says it out loud."""
+    c = {"text": text, "at": at, "y": "bottom"}
+    if text in HIS_WORDS:
+        c["his"] = True
+    return c
+
+
 def _face(dur: float, hour: list, *, frm=None, to=None, say: list | None = None, mood: str = "", pet: bool = False,
           asleep: bool = False, weather=None, **extra) -> dict:
     """A close-up of his face (the camera stays in front of it even if he turns)."""
@@ -525,7 +536,7 @@ def plan(kind: str, now: float | None = None) -> dict:
             ang = (0.35, -0.4, 0.6, -0.7, 0.2)[i % 5]
             shot = {"dur": 2.6, "hour": [h, h + 0.5], "weather": rain, "pose": act, "emotion": mood,
                     "cam": {"around": "gino", "from": [4.8, 1.7, ang], "to": [4.0, 1.4, ang + 0.25]},
-                    "captions": [{"text": cap, "at": 0.2, "y": "bottom"}]}
+                    "captions": [{"text": cap, "at": 0.2, "y": "bottom", "his": True}]}  # his own words
             if cute:  # he turns to the camera and strikes the pose
                 shot["cute"] = cute
             if it:  # he does it at one of his things: he's beside it (or in the pond), and the camera sees both
@@ -566,15 +577,15 @@ def plan(kind: str, now: float | None = None) -> dict:
         extra_lines = lines + ([note] if note else []) + ([_feeling(state)] if _feeling(state) else [])
         say = (extra_lines + ["He decides everything himself", "Snack time 🍉", "Just vibing 🌿"])[:3]
         hello = _opener([6.6, 7.2], "Good morning! ☀️", mood="happy", weather=rain)
-        trot = _follow(3.6, [8, 10.5], _favourite(state), [{"text": say[0], "at": 0.3, "y": "bottom"}],
+        trot = _follow(3.6, [8, 10.5], _favourite(state), [_line(say[0], 0.3)],
                        weather=rain, speed=1.4)
         wide = {"dur": 3.6, "hour": [11, 14], "weather": rain, "speed": 1.6, "pose": "graze",
                 "cam": {"around": "home", "from": [32, 18, -1.1], "to": [27, 14, -0.4]},
-                "captions": [{"text": say[1], "at": 0.3, "y": "bottom"}]}
+                "captions": [_line(say[1], 0.3)]}
         vibe = _react(wide, "This is the life 🌿", mood="content")
         evening = {"dur": 4.2, "hour": [16.5, 19.5], "weather": rain, "speed": 1.4, "pose": "sit",
                    "cam": {"around": "gino", "from": [8, 3.5, -0.6], "to": [6, 2.6, 0.4]},
-                   "captions": [{"text": say[2], "at": 0.3, "y": "bottom"}]}
+                   "captions": [_line(say[2], 0.3)]}
         shots = [hello, trot, wide, vibe, evening, _ending(evening, "Goodnight! 🌙", mood="happy")]
         what = " ".join(s.rstrip(".") + "." for s in lines[:2])
         text = f"A day in Gino's life 🌿 {what} He's an AI capybara who lives his own life, all on his own."
@@ -725,8 +736,8 @@ def script(job: dict) -> dict:
         for c in shot.get("captions", []):
             line = {"text": c["text"], "at": round(t + c.get("at", 0), 2),
                     "until": round(t + c.get("until", shot["dur"]), 2)}
-            if c.get("style") == "speech":
-                line["speech"] = True  # said by Gino in a bubble beside his face
+            if c.get("style") == "speech" or c.get("his"):
+                line["speech"] = True  # said by Gino (a bubble beside his face, or a caption in his own words)
                 if job.get("voice"):
                     line["voiced"] = True  # ...and he says it out loud in the video: the polish doesn't read it again
             lines.append(line)
