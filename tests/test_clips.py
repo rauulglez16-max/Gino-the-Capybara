@@ -799,3 +799,45 @@ def test_only_dad_can_delete_videos(monkeypatch, tmp_path):
     assert c.delete(f"/api/clips/{cid}").status_code == 401
     assert c.delete(f"/api/clips/{cid}", headers={"x-gino-key": "pw"}).json() == {"message": "Deleted."}
     assert c.delete(f"/api/clips/{cid}", headers={"x-gino-key": "pw"}).status_code == 409
+
+
+# ---------------------------------------------------------------- the cartoon look
+
+def test_videos_are_drawn_as_a_cartoon_unless_dad_picks_real(monkeypatch):
+    assert config._clip_style("cartoon") == "cartoon" and config._clip_style("") == "cartoon"
+    assert config._clip_style(" Real ") == "real" and config._clip_style("anything") == "cartoon"
+    monkeypatch.setattr(config, "CLIP_STYLE", "cartoon")
+    job = clips.plan("day")
+    assert job["style"] == "cartoon" and clips.camera_page(job) == "cartoon.html"
+    monkeypatch.setattr(config, "CLIP_STYLE", "real")
+    assert clips.camera_page(clips.plan("day")) == "clip.html"
+    # a video planned before the cartoon look (refilmed after a restart) is filmed in 3D, as planned
+    assert clips.camera_page({"kind": "day"}) == "clip.html"
+    # the lighter look on a small server keeps the cartoon
+    assert clips.lighter({"kind": "day", "style": "cartoon", "width": 1080, "height": 1920})["style"] == "cartoon"
+
+
+def test_cartoon_lines_arent_sharpened():
+    assert "unsharp" not in clips._video_filter({"detail": "fur", "style": "cartoon"})[1]
+    assert "unsharp" in clips._video_filter({"detail": "fur", "style": "real"})[1]
+
+
+def test_the_cartoon_camera_has_the_same_controls_as_the_3d_one():
+    from gino import server
+    page = (server.STATIC / "cartoon.html").read_text(encoding="utf-8")
+    for need in ("window.setupClip", "window.clipFrame", "window.clipReady = true"):
+        assert need in page
+    for script in ("cartoon/draw.js", "cartoon/world.js"):
+        assert f"/static/{script}?v=" in page and (server.STATIC / script).exists()
+
+
+def test_the_cartoon_drawings_are_valid_javascript():
+    import shutil
+    import subprocess
+    from gino import server
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node isn't installed here")
+    for script in ("cartoon/draw.js", "cartoon/world.js"):
+        p = subprocess.run([node, "--check", str(server.STATIC / script)], capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
