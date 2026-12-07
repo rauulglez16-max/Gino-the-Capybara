@@ -598,8 +598,29 @@ def _voiced(style: str) -> bool:
     """Cartoon Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
     if style != "cartoon":
         return False
-    voice.fetch_soon()  # not here yet: fetched in the background, for the next video
+    voice.fetch_soon()  # not here yet: fetched in the background (and for sure just before filming: with_voice())
     return voice.ready()
+
+
+def with_voice(job: dict, cid: int | None = None) -> dict:
+    """Just before filming: a cartoon video gets his voice, fetched now if it isn't on the server yet (about a minute,
+    only the first time). So even the first cartoon video talks, and one planned before the voice arrived does too.
+    The saved job and script are updated, so the polish knows his lines are already said out loud."""
+    if job.get("style") != "cartoon":
+        return job
+    if voice.wanted() and not voice.path() and voice.installed():
+        if cid is not None:
+            progress[cid] = "fetching Gino's voice (only the first time, about a minute)"
+        voice.fetch()
+    has = voice.ready()
+    if not has:
+        log.warning("Cartoon video without Gino's voice: %s", voice.status())
+    if has != bool(job.get("voice")):
+        job = {**job, "voice": has}
+        if cid is not None:
+            db.x("UPDATE clips SET job=?, script=? WHERE id=?", (json.dumps(job, ensure_ascii=False),
+                 json.dumps(script(job), ensure_ascii=False), cid))
+    return job
 
 
 def _sound_plan(shots: list[dict]) -> list[list]:
@@ -737,6 +758,10 @@ def _film(cid: int, job: dict) -> str:
         progress.pop(cid, None)
         return "deleted"
     _filming = cid
+    try:
+        job = with_voice(job, cid)
+    except Exception as e:  # noqa: BLE001  (a video without his voice is still a video)
+        log.warning("Couldn't get Gino's voice ready: %s", e)
     started = time.time()  # the time limit counts from here, not from the wait
     stopped: list[str] = []  # why the watcher had to stop it, if it did
     done = threading.Event()
@@ -1038,6 +1063,8 @@ def _render(job: dict, out: str) -> None:
     total = sum(s["dur"] for s in job["shots"])
     audio_in, audio_filter = _audio_args(job["sounds"], total)
     tmp = tempfile.TemporaryDirectory(prefix="gino-voice-")
+    if job.get("voice") and not voice.path():
+        print("clip: no voice this time (his voice isn't on this server)", file=sys.stderr)
     if job.get("voice") and voice.path():  # his voice: each bubble said out loud, over his meadow sounds
         try:
             said = voice.speak(job, tmp.name)
@@ -1106,7 +1133,8 @@ if __name__ == "__main__":
         target = sys.argv[3] if len(sys.argv) > 3 else f"gino-clip-test-{kind}.mp4"
         if not available():
             sys.exit("No clip: the video camera isn't set up (gino clips on).")
-        job = plan(kind)
+        job = with_voice(plan(kind))
+        print(f"His voice: {voice.status()}")
         t0 = time.time()
         p = subprocess.run([sys.executable, "-m", "gino.clips", "render", os.path.abspath(target)],
                            input=json.dumps(job).encode(), cwd=str(config.ROOT))

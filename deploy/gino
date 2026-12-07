@@ -355,6 +355,10 @@ urllib.request.urlopen(r, timeout=15)' && echo "Sent a test message. Check your 
       status)
         [ "$(setting GINO_CLIPS)" = "1" ] && echo "🎬 The video camera is ON ($( [ "$(setting GINO_CLIPS_PER_DAY)" = "0" ] && echo "only when you ask" || echo "one at $(setting GINO_CLIP_MORNING_HOUR | sed 's/^$/7/'):00 and one at $(setting GINO_CLIP_HOUR | sed 's/^$/19/'):00 by himself"), $(setting GINO_CLIP_LOOK | sed 's/^$/auto/') quality, $(setting GINO_CLIP_STYLE | sed 's/^$/cartoon/') style)" \
           || echo "The video camera is OFF (turn on with: gino clips on)"
+        if [ "$(setting GINO_CLIP_VOICE)" = "0" ]; then echo "🤫 Cartoon voice: off (gino clips voice on)"
+        elif ! /opt/gino/venv/bin/python -c "import piper" 2>/dev/null; then echo "🗣️ Cartoon voice: the voice library isn't installed yet (try: gino update)"
+        elif [ -s /opt/gino/data/voices/en-us-kathleen-low.onnx ]; then echo "🗣️ Cartoon voice: ready"
+        else echo "🗣️ Cartoon voice: not downloaded yet (it downloads by itself with the next cartoon video)"; fi
         ;;
       *) echo "usage: gino clips [status|on|test|daily on|off|times M N|quality hd|basic|style cartoon|real|voice on|off|off]"; exit 1 ;;
     esac
