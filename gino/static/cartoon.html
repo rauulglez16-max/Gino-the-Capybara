@@ -222,13 +222,13 @@ function actors(s, t) {
   if (c) {
     const up = c.liftAt !== undefined ? smooth(clamp01((t - c.liftAt) / 0.6)) : 0;
     const down = c.downAt !== undefined ? smooth(clamp01((t - c.downAt) / 0.6)) : 0;
-    const back = { x: o.x, y: o.y - 930 * k * (o.squash || 1) };   // held up high over his head
+    const back = { x: o.x, y: o.y - 890 * k * (o.squash || 1) };   // held up high over his head
     const ground = (down > 0 ? place(c.it.x, c.it.y) : place(c.from[0], c.from[1])) || back;
     const lift = down > 0 ? 1 - down : up;
     if (down >= 1) { G.carrying = null; c.it.hidden = false; }
     else if (lift > 0) {
       c.it.hidden = true;
-      const at = { x: lerp(ground.x, back.x, lift), y: lerp(ground.y, back.y, lift) - Math.sin(lift * Math.PI) * 60 * k, s: lerp(ground.s || gp.s, gp.s * 0.55, lift) };
+      const at = { x: lerp(ground.x, back.x, lift), y: lerp(ground.y, back.y, lift) - Math.sin(lift * Math.PI) * 60 * k, s: lerp(ground.s || gp.s, gp.s * 0.72, lift) };
       carried = TW.prop({ ...c.it, at }, curView, 4.2 * W / 1080).svg;
     }
   }
