@@ -25,6 +25,7 @@ URL = "https://github.com/rhasspy/piper/releases/download/v0.0.2/voice-en-us-kat
 NAME = "en-us-kathleen-low.onnx"
 PITCH, TEMPO = 1.28, 0.82  # higher (and so quicker), then slowed a touch: a small, bright cartoon voice
 VOLUME = 1.8               # over his meadow sounds (a limiter keeps the loud bits from crackling)
+FASTEST = 1.35            # a line that has little time is said up to this much quicker
 RETRY = 6 * 3600           # after a failed fetch, wait this long before trying again
 _fetching = threading.Lock()
 
@@ -133,37 +134,44 @@ def lines(job: dict) -> list[dict]:
     return sorted(out, key=lambda l: l["at"])
 
 
-def speak(job: dict, tmp: str) -> list[tuple[str, float, float]]:
-    """Say each bubble: [(wav file, start, seconds)]. A line that would talk over the one before, or run past the
-    end of the video, is left out. Also writes how long each line lasts into the job's captions ("said"), so his
-    cartoon mouth moves for as long as he talks."""
+def speak(job: dict, tmp: str) -> list[tuple[str, float, float, float]]:
+    """Say each bubble: [(wav file, start, seconds, speed)]. Every bubble is said: a line that would run into the next
+    one (or past the end of the video) is said a little quicker, and if it still doesn't fit it starts a moment later.
+    Also writes how long each line lasts into the job's captions ("said"), so his cartoon mouth moves for as long as
+    he talks."""
     from piper import PiperVoice, SynthesisConfig
     voice = PiperVoice.load(path())
     cfg = SynthesisConfig(length_scale=0.95, noise_scale=0.75, noise_w_scale=0.8)
     total = sum(s["dur"] for s in job["shots"])
+    said = lines(job)
     out, free = [], 0.0
-    for i, line in enumerate(lines(job)):
+    for i, line in enumerate(said):
         f = os.path.join(tmp, f"gino{i}.wav")
         with wave.open(f, "wb") as w:
             voice.synthesize_wav(line["say"], w, syn_config=cfg)
         with wave.open(f) as w:
             secs = w.getnframes() / float(w.getframerate()) / (PITCH * TEMPO)
-        start = max(line["at"], free + 0.15)
-        if start + secs > total - 0.3:
-            continue
-        out.append((f, round(start, 3), round(secs, 3)))
+        start = max(line["at"], free + 0.1)
+        end = said[i + 1]["at"] if i + 1 < len(said) else total - 0.3  # when the next line wants to start
+        room = max(end - start, 0.1)
+        speed = min(max(secs / room, 1.0), FASTEST)  # quicker only when it has to be, and never squeaky-fast
+        secs /= speed
+        if start > total - 0.6:  # no time left at all
+            break
+        out.append((f, round(start, 3), round(secs, 3), round(speed, 3)))
         free = start + secs
         cap = job["shots"][line["shot"]]["captions"][line["caption"]]
         cap["said"] = round(start - (line["at"] - 0.1), 3), round(secs, 3)  # (delay after the bubble, length)
     return out
 
 
-def mix(voices: list[tuple[str, float, float]], first_input: int, rate: int) -> tuple[list[str], list[str]]:
+def mix(voices: list[tuple], first_input: int, rate: int) -> tuple[list[str], list[str]]:
     """ffmpeg inputs and filter parts that put his lines in place: labels [gv0], [gv1]..."""
     args, parts = [], []
-    for i, (f, start, _) in enumerate(voices):
+    for i, (f, start, _secs, *speed) in enumerate(voices):
         args += ["-i", f]
-        parts.append(f"[{first_input + i}:a]asetrate={rate}*{PITCH},aresample=48000,atempo={TEMPO},"
+        tempo = TEMPO * (speed[0] if speed else 1.0)
+        parts.append(f"[{first_input + i}:a]asetrate={rate}*{PITCH},aresample=48000,atempo={tempo:.4f},"
                      f"volume={VOLUME},adelay={int(start * 1000)}:all=1[gv{i}]")
     return args, parts
 
