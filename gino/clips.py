@@ -589,7 +589,8 @@ def plan(kind: str, now: float | None = None) -> dict:
             "fps": config.CLIP_FPS, "width": config.CLIP_SIZE[0], "height": config.CLIP_SIZE[1],
             "state": state, "shots": shots, "end": _end(), "end_seconds": END_SECONDS, "quality": LOOK["jpeg"],
             "render_scale": config.CLIP_RENDER_SCALE, "detail": LOOK["detail"], "film": LOOK["film"],
-            "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": _sound_plan(shots), **extra}
+            "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": _sound_plan(shots), "style": config.CLIP_STYLE,
+            **extra}
 
 
 def _sound_plan(shots: list[dict]) -> list[list]:
@@ -1008,14 +1009,20 @@ def _video_filter(job: dict) -> list[str]:
     """The browser's frames are JPEGs (full-range BT.601 colours): turn them into the standard video colours phones
     expect, so his meadow isn't washed out or too dark on TikTok. The HD look also sharpens the stretched 3D a touch."""
     vf = "scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709:flags=lanczos"
-    if job.get("detail") in ("fur", "high"):
+    if job.get("detail") in ("fur", "high") and job.get("style") != "cartoon":  # crisp cartoon lines need no sharpening
         vf += ",unsharp=5:5:0.45:5:5:0"
     return ["-vf", vf + ",format=yuv420p"]
 
 
+def camera_page(job: dict) -> str:
+    """The page that films it: the 2D cartoon (cartoon.html) or his 3D world (clip.html). Jobs saved before the
+    cartoon look (no "style") are filmed in 3D, as they were planned."""
+    return "cartoon.html" if job.get("style") == "cartoon" else "clip.html"
+
+
 def _render(job: dict, out: str) -> None:
     from playwright.sync_api import sync_playwright
-    url = f"http://127.0.0.1:{config.PORT}/static/clip.html"
+    url = f"http://127.0.0.1:{config.PORT}/static/{camera_page(job)}"
     args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--no-sandbox"]
     total = sum(s["dur"] for s in job["shots"])
     audio_in, audio_filter = _audio_args(job["sounds"], total)

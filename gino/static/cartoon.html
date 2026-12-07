@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<!-- Gino's cartoon video camera. Like clip.html (same setupClip / clipFrame), but instead of filming his 3D world it
+     draws every frame as a flat 2D TV cartoon: cartoon Gino and his duck in a hand-drawn version of his meadow, with
+     his real things in their real spots, the real season, weather and time of day. Only opened by the server's own
+     headless browser (gino/clips.py). Each frame is a drawing, so this is much quicker for the server than the 3D. -->
+<title>Gino's cartoon camera</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#bfe3f5}
+  @font-face{font-family:Fraunces;src:url(/static/welcome/fonts/fraunces.woff2) format('woff2');font-weight:100 900}
+  @font-face{font-family:Caveat;src:url(/static/welcome/fonts/caveat.woff2) format('woff2');font-weight:400 700}
+</style>
+<script src="/static/cartoon/draw.js?v=1"></script>
+<script src="/static/cartoon/world.js?v=1"></script>
+</head><body>
+<script>
+(() => {
+const ease = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const smooth = k => k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const fade = (t, a, b, edge = 0.45) => clamp01(Math.min((t - a) / edge, (b - t) / edge));   // 0..1 in, hold, out
+const { gino, duck, heart, zzz, faceFor, FACES, FACE_AT } = window.Toon;
+const TW = window.ToonWorld;
+
+let W, H, px = 1, job, g, out, shots = [], total = 0, frame = 0, curShot = -1, items = [], outfit = '';
+let grown = Infinity, popAt = {}, curView = null;
+const art = {};
+// Gino and his duck, in meadow squares (x 0..15 left to right, y 0..9 back to front)
+const G = { x: 7, y: 5, flip: 1, walk: null, act: 'idle', face: 'calm', carrying: null, petAt: -9, swimIn: null };
+const D = { x: 8, y: 5.2, flip: -1, mode: 'follow', quackAt: 2 };
+// the camera: where it is (C) and the point it looks at (T), in the meadow's own units (see cartoon/world.js)
+const cam = { C: { X: 0, Y: 1900, Z: 4500 }, T: { X: 0, Y: 0, Z: 945 }, X: 0 };
+let F = 1536, pitch = 0.4, sinP = 0.39, cosP = 0.92;
+function project(X, Y, Z) {
+  const dX = X - cam.C.X, dY = Y - cam.C.Y, dZ = Z - cam.C.Z;
+  const d = -dY * sinP - dZ * cosP, up = dY * cosP - dZ * sinP;
+  if (d < 40) return null;   // behind (or right at) the camera
+  return { x: W / 2 + F * dX / d, y: H / 2 - F * up / d, s: F / d, d };
+}
+function place(x, y) {   // a spot in his meadow (in squares) on screen
+  const w = TW.world(x, y), p = project(w.X, 0, w.Z);
+  if (p) p.flat = Math.max(0.08, Math.min(1, cam.C.Y / Math.hypot(cam.C.Y, cam.C.Z - w.Z)));
+  return p;
+}
+
+function loadImage(src) {
+  return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+}
+const GK = 0.38;   // Gino's size in the meadow (a thing of size 1 is about 200 wide; he's a little wider)
+const itemById = id => items.find(it => it.id === id);
+const inGrid = (x, y) => [Math.max(-0.6, Math.min(15.6, x)), Math.max(0.2, Math.min(9.6, y))];
+const ponds = () => items.filter(it => TW.kindOf(it) === 'pond' && !it.hidden);
+
+window.setupClip = async (j) => {
+  job = j; W = j.width; H = j.height; px = W / 720; F = 0.8 * H;
+  await Promise.all([document.fonts.load('700 40px Fraunces'), document.fonts.load('700 40px Caveat')]).catch(() => {});
+  for (const s of j.shots) if (s.art && !art[s.art]) art[s.art] = await loadImage(s.art);
+  const se = j.state.weather?.season, lk = j.state.weather?.look;
+  outfit = lk === 'christmas' ? 'christmas' : lk === 'sakura' || se === 'spring' ? 'flower' : se || '';
+  items = (j.state.habitat || []).map(it => ({ ...it }));
+  if (j.carry) { const it = itemById(j.carry.id); if (it) { it.x = j.carry.from[0]; it.y = j.carry.from[1]; } }
+  const at = j.start?.at || j.state.pos || [7, 5];
+  [G.x, G.y] = inGrid(+at[0], +at[1]);
+  D.x = G.x + 1.1; D.y = G.y + 0.2;
+  let t = 0; shots = j.shots.map(s => { const o = { ...s, t0: t, t1: t + s.dur }; t += s.dur; return o; });
+  total = t;
+  out = document.createElement('canvas'); out.width = W; out.height = H; g = out.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  return Math.round(total * j.fps);
+};
+
+function shotAt(t) { return shots.find(s => t < s.t1) || shots[shots.length - 1]; }
+
+// ------------------------------------------------------------------ what happens in each shot
+// the poses his 3D self does, as cartoon moves
+const ACT = { idle: 'idle', look: 'idle', graze: 'graze', sit: 'sit', sniff: 'sniff', roll: 'roll', stretch: 'stretch',
+  dance: 'dance', hops: 'hop', hop: 'hop', nap: 'sleep', curl: 'sleep', orange: 'orange', swim: 'swim', sleep: 'sleep' };
+
+function walkTo(x, y, t, dur, then) {
+  [x, y] = inGrid(x, y);
+  const d = Math.hypot(x - G.x, y - G.y);
+  if (d < 0.05) { G.walk = null; return; }
+  G.walk = { x0: G.x, y0: G.y, x1: x, y1: y, t0: t, t1: t + Math.min(dur, Math.max(0.6, d / 2.4)), then };
+  G.flip = x >= G.x ? 1 : -1;
+}
+
+function startShot(s) {
+  const t = s.t0;
+  for (const it of items) it.hidden = false;
+  if (job.grow) {
+    const was = grown;
+    grown = s.grown === 0 ? 0 : s.grow ? (Number.isFinite(grown) ? grown : 0) : Infinity;
+    if (grown === Infinity && Number.isFinite(was)) for (const it of items) if ((job.grow.order[String(it.id)] ?? 0) >= was) popAt[it.id] = t;
+  }
+  G.walk = null;
+  if (G.swimIn && !(s.near && !s.near.dist)) { G.y = G.swimIn.y + 0.5 + 0.45 * (+G.swimIn.size || 1); }   // out of the water
+  G.swimIn = null;
+  G.act = s.asleep ? 'sleep' : ACT[s.cute] || ACT[s.pose] || 'idle';
+  G.face = s.asleep ? 'asleep' : faceFor(s.emotion || job.state.emotion);
+  if (s.near) {   // a quick cut: he's already beside one of his things (or in his pond)
+    const p = itemById(s.near.id);
+    if (p) {
+      const d = s.near.dist || 0, a = s.near.side || 0;
+      if (!d) { G.x = p.x; G.y = p.y; if (TW.kindOf(p) === 'pond') G.swimIn = p; }
+      else {
+        const side = Math.cos(a) >= 0 ? 1 : -1;
+        [G.x, G.y] = inGrid(p.x + side * Math.max(0.9, d * 0.7), p.y + 0.35 + Math.abs(Math.sin(a)) * 0.3);
+        G.flip = -side;
+      }
+    }
+  }
+  if (G.act === 'swim' && !G.swimIn) {   // swimming: in his nearest pond
+    const ps = ponds(); if (ps.length) { const p = ps.sort((a, b) => Math.hypot(a.x - G.x, a.y - G.y) - Math.hypot(b.x - G.x, b.y - G.y))[0]; G.x = p.x; G.y = p.y; G.swimIn = p; }
+    else G.act = 'hop';
+  }
+  if (s.go) {   // trot over to one of his things and stand beside it, facing it
+    const p = itemById(s.go.id);
+    if (p) { const side = G.x >= p.x ? 1 : -1, near = Math.max(0.9, (s.go.near || 1.9) * 0.55);
+      walkTo(p.x + side * near, p.y + 0.35, t, s.dur * 0.7, () => { G.flip = -side; }); }
+  }
+  if (s.carry && job.carry) {   // he walks over to the new thing, lifts it onto his back and sets off with it
+    const p = itemById(job.carry.id);
+    if (p) { const side = G.x >= p.x ? 1 : -1;
+      walkTo(p.x + side * 0.9, p.y + 0.3, t, s.dur * 0.5, () => { G.carrying = { it: p, liftAt: G.walkEnd, from: [p.x, p.y] }; }); }
+  } else if (G.carrying && job.carry) {   // carrying it: walk to its real spot and put it down
+    const to = job.carry.to, side = G.x >= to[0] ? 1 : -1;
+    walkTo(to[0] + side * 0.9, to[1] + 0.3, t, s.dur * 0.7, () => { const c = G.carrying; if (c) { c.it.x = to[0]; c.it.y = to[1]; c.downAt = G.walkEnd; } });
+  }
+  if (s.pet) G.petAt = t;
+  // the duck: what he's up to (his own wish, like on the live page)
+  const a = job.state.duck?.activity || 'follow_gino';
+  D.mode = s.asleep ? (a === 'sit_on_gino' ? 'ride' : 'nap') : a === 'sit_on_gino' && !G.walk ? 'ride'
+    : (a === 'swim' || a === 'dabble' || G.swimIn) && ponds().length ? 'swim' : a === 'nap_by_gino' ? 'beside' : 'follow';
+  if (G.swimIn) D.mode = a === 'sit_on_gino' ? 'ride' : 'swim';
+}
+
+// ------------------------------------------------------------------ the camera
+// the shot's camera (as in clip.html: around what, and distance / height / angle at its start and end), turned into
+// a camera spot and a point to look at. Angle slides the camera a little sideways (the cut-outs always face us).
+const FACE_H = 660 * GK, MID_H = 420 * GK;
+function aim(s, t) {
+  const k = ease(clamp01((t - s.t0) / s.dur)), c = s.cam || {};
+  const a = c.from || [24, 12, -0.6], b = c.to || a;
+  const dist = lerp(a[0], b[0], k), high = lerp(a[1], b[1], k), ang = lerp(a[2], b[2], k);
+  const g = TW.world(G.x, G.y);
+  let T, S;
+  if (c.around === 'face') { const wide = clamp01((dist - 1.8) / 4); T = { X: g.X, Y: lerp(FACE_H, MID_H, wide), Z: g.Z }; S = 400; }
+  else if (c.around === 'gino') { T = { X: g.X, Y: MID_H, Z: g.Z }; S = 160; }
+  else if (Array.isArray(c.around)) { const it = TW.world(c.around[0], c.around[1]); T = { X: (it.X + g.X) / 2, Y: 150, Z: it.Z }; S = 190; }
+  else { T = { X: 0, Y: 0, Z: 5 * TW.CELL }; S = 80; }   // his whole home
+  const C = { X: T.X + Math.sin(ang) * dist * S * (c.around === 'gino' || c.around === 'face' ? 0.1 : 0.25), Y: Math.max(60, T.Y + high * S * (Array.isArray(c.around) || !c.around || c.around === 'home' ? 1.1 : c.around === 'gino' ? 0.6 : 1)), Z: T.Z + dist * S };
+  T = { ...T, X: C.X };
+  return { C, T };
+}
+function setCamera(want, f) {
+  for (const key of ['C', 'T']) for (const ax of ['X', 'Y', 'Z']) cam[key][ax] = f >= 1 ? want[key][ax] : lerp(cam[key][ax], want[key][ax], f);
+  pitch = Math.atan2(cam.C.Y - cam.T.Y, cam.C.Z - cam.T.Z); sinP = Math.sin(pitch); cosP = Math.cos(pitch);
+  cam.X = cam.C.X;
+}
+function headAt() {   // his face, on screen
+  const p = place(G.x, G.y); if (!p) return { x: W / 2, y: H / 2, k: 0.1 };
+  const k = GK * p.s;
+  if (G.swimIn) { const q = place(G.swimIn.x, G.swimIn.y); if (q) return { x: q.x, y: q.y - 300 * k, k }; }
+  return { x: p.x + FACE_AT[0] * k, y: p.y + FACE_AT[1] * k, k };
+}
+
+// ------------------------------------------------------------------ drawing Gino and his duck this frame
+function actors(s, t) {
+  const st = t - s.t0;
+  // walking
+  let moving = false;
+  if (G.walk) {
+    const w = G.walk, q = clamp01((t - w.t0) / (w.t1 - w.t0));
+    G.x = lerp(w.x0, w.x1, smooth(q)); G.y = lerp(w.y0, w.y1, smooth(q)); moving = q < 1;
+    if (q >= 1) { G.walk = null; G.walkEnd = t; if (w.then) w.then(); }
+  }
+  const gp = place(G.x, G.y);
+  if (!gp) return [];
+  const k = GK * gp.s, u = W / 1080, lw = Math.max(3.5 * u, Math.min(12 * u, 11 * k));   // ink lines: thick, but not too thick
+  const o = { x: gp.x, y: gp.y, k, flip: G.flip, lw, outfit };
+  const f = { ...(FACES[G.face] || FACES.calm) };
+  f.look = [f.look[0] + 18 * G.flip, f.look[1]];
+  o.face = f;
+  if (!f.closed && (t % 3.3 < 0.12 || (t + 1.1) % 5.7 < 0.1)) o.blink = 1;   // blinking now and then
+  o.squash = 1 + Math.sin(t * 4) * 0.012;
+  const act = moving ? 'walk' : G.act;
+  if (act === 'walk') { const h = Math.abs(Math.sin(t * 9)); o.y -= h * 70 * k; o.squash = 1 + (h > 0.9 ? 0.06 : h < 0.15 ? -0.07 : 0); o.orangeY = -h * 20; o.armWave = Math.sin(t * 9) * 20; o.armR = -Math.sin(t * 9) * 20; }
+  else if (act === 'sit') { o.squash = 0.86; o.armWave = 10; }
+  else if (act === 'graze') { o.headTilt = 9 * G.flip; o.face = { ...f, lidT: 0.45, look: [12 * G.flip, 34], mouth: Math.sin(t * 10) > 0 ? 'smile' : 'o-small' }; o.squash = 0.95; }
+  else if (act === 'sniff') { o.headTilt = (7 + Math.sin(t * 16) * 3) * G.flip; o.face = { ...FACES.curious, look: [26 * G.flip, 10] }; }
+  else if (act === 'roll') { o.rot = -90 * G.flip + Math.sin(t * 6) * 9; o.x += 133 * k * G.flip; o.face = { ...FACES.happy }; o.armWave = 60 + Math.sin(t * 8) * 30; o.armR = -60 - Math.cos(t * 8) * 30; }
+  else if (act === 'stretch') { const q = smooth(clamp01(st / 0.8)) * (1 - smooth(clamp01((st - s.dur + 0.6) / 0.6)) * 0.5); o.squash = 1 + 0.14 * q; o.armWave = 150 * q; o.armR = -150 * q; o.face = q > 0.6 ? { ...FACES.bliss } : f; }
+  else if (act === 'dance') { const beat = Math.floor(t * 2.6) % 2 ? 1 : -1; o.flip = beat; o.headTilt = beat * 10; o.armWave = 90 + Math.sin(t * 16) * 50; o.armR = -90 - Math.cos(t * 16) * 50; o.y -= Math.abs(Math.sin(t * 8.2)) * 40 * k; o.face = { ...FACES.happy }; }
+  else if (act === 'hop') { const h = Math.abs(Math.sin(t * 6)); o.y -= h * 150 * k; o.squash = h < 0.12 ? 0.86 : 1.05; o.orangeY = -h * 40; o.face = { ...FACES.happy }; o.armWave = 40 * h; o.armR = -40 * h; }
+  else if (act === 'sleep') { o.squash = 0.82 + Math.sin(t * 1.6) * 0.015; o.headTilt = 7 * G.flip + Math.sin(t * 1.6) * 1.5; o.face = { ...FACES.asleep }; o.armWave = -6; o.armR = 6; }   // curled up, fast asleep
+  else if (act === 'orange') { o.orangeY = -80 - Math.abs(Math.sin(t * 5)) * 90; o.orangeR = Math.sin(t * 7) * 28; o.face = { ...FACES.curious, look: [0, -36], mouth: 'o-small' }; o.armWave = 70 + Math.sin(t * 7) * 20; o.armR = -70 - Math.sin(t * 7) * 20; }
+  else if (act === 'swim') o.face = { ...FACES.bliss };
+  // a pat on the head: a happy hop and hearts
+  const pt = t - G.petAt;
+  if (pt >= 0 && pt < 1.4 && act !== 'sleep' && act !== 'swim') { const h = Math.sin(clamp01(pt / 0.6) * Math.PI); o.y -= h * 110 * k; o.face = { ...FACES.bliss }; o.squash = h < 0.05 && pt < 0.7 ? 0.88 : 1.04; }
+  // talking (his words in a bubble)
+  for (const c of s.captions || []) if (c.style === 'speech') {
+    const a0 = s.t0 + (c.at || 0), a1 = c.until ? s.t0 + c.until : s.t1 - 0.3;
+    if (t > a0 && t < Math.min(a1, a0 + 0.25 + String(c.text).length * 0.07) && !o.face.closed) o.talk = 0.1 + Math.abs(Math.sin(t * 13)) * 0.9;
+  }
+  // in the water: only his head and shoulders show above it
+  let water = '';
+  if (G.swimIn) {
+    const q = place(G.swimIn.x, G.swimIn.y);
+    if (q) {
+      const surf = q.y;
+      o.x = q.x; o.y = surf + 360 * k + Math.sin(t * 2.2) * 8 * k; o.clipBelow = surf; o.noShadow = true;
+      const rp = (t * 0.6) % 1;
+      water = `<ellipse cx="${o.x}" cy="${surf}" rx="${(240 + rp * 120) * k}" ry="${(240 + rp * 120) * k * q.flat}" fill="none" stroke="#ffffff" stroke-width="${3 * W / 1080}" opacity="${1 - rp}"/>` +
+        `<ellipse cx="${o.x}" cy="${surf}" rx="${230 * k}" ry="${230 * k * q.flat}" fill="none" stroke="#ffffff" stroke-width="${4 * W / 1080}"/>`;
+    }
+  }
+  // carrying something: it rises onto his back, rides there, then comes down in its new spot
+  let carried = '';
+  const c = G.carrying;
+  if (c) {
+    const up = c.liftAt !== undefined ? smooth(clamp01((t - c.liftAt) / 0.6)) : 0;
+    const down = c.downAt !== undefined ? smooth(clamp01((t - c.downAt) / 0.6)) : 0;
+    const back = { x: o.x, y: o.y - 930 * k * (o.squash || 1) };   // held up high over his head
+    const ground = (down > 0 ? place(c.it.x, c.it.y) : place(c.from[0], c.from[1])) || back;
+    const lift = down > 0 ? 1 - down : up;
+    if (down >= 1) { G.carrying = null; c.it.hidden = false; }
+    else if (lift > 0) {
+      c.it.hidden = true;
+      const at = { x: lerp(ground.x, back.x, lift), y: lerp(ground.y, back.y, lift) - Math.sin(lift * Math.PI) * 60 * k, s: lerp(ground.s || gp.s, gp.s * 0.55, lift) };
+      carried = TW.prop({ ...c.it, at }, curView, 4.2 * W / 1080).svg;
+    }
+  }
+  const list = [{ d: gp.d - 1, svg: gino(o) + water + carried }];
+  // over his head: Zs when he sleeps, hearts when he's happy
+  const head = { x: o.x + 150 * k, y: o.y - 900 * k * (o.squash || 1) };
+  let fx = '';
+  if (act === 'sleep') fx += zzz(head.x, head.y, 3.6 * k, t);
+  if (pt >= 0.2 && pt < 2.2) for (let i = 0; i < 3; i++) { const q = clamp01((pt - 0.2 - i * 0.18) / 1.2); if (q > 0 && q < 1) fx += `<g opacity="${(1 - q).toFixed(2)}">` + heart(o.x + (i - 1) * 260 * k, o.y - 980 * k - q * 260 * k, (0.9 + i * 0.15) * k * 2.2, 5 * W / 1080) + `</g>`; }
+  list.push({ d: gp.d - 3, svg: fx });
+  if (job.state.duck) { const dd = duckNow(s, t, o, k); if (dd) list.push(dd); }
+  return list;
+}
+
+function duckNow(s, t, o, k) {
+  const dlw = kk => Math.max(3 * W / 1080, Math.min(10 * W / 1080, 11 * kk));
+  if (D.mode === 'ride') {   // sitting on his head
+    const dk = k * 0.9; D.x = G.x; D.y = G.y;
+    return { d: place(G.x, G.y).d - 2, svg: duck({ x: o.x - 60 * k * o.flip, y: o.y - 840 * k * (o.squash || 1), k: dk, flip: -o.flip, lw: dlw(dk), asleep: s.asleep, quack: quackNow(t), rot: Math.sin(t * 3) * 3 }) };
+  }
+  let tx, ty, swim = false;
+  const pond = G.swimIn || ponds()[0];
+  if (D.mode === 'swim' && pond) { tx = pond.x - G.flip * (1.15 + 0.25 * Math.sin(t * 0.5)) * Math.min(1.4, +pond.size || 1); ty = pond.y + 0.1; swim = true; }
+  else { tx = G.x + (G.act === 'roll' ? 1.4 : -1.05) * G.flip; ty = G.y + 0.25; }   // beside him, waddling after him when he moves
+  if (!D.seen || Math.hypot(tx - D.x, ty - D.y) > 6) { D.x = tx; D.y = ty; D.seen = true; }
+  const step = Math.hypot(tx - D.x, ty - D.y);
+  D.x = lerp(D.x, tx, 0.06); D.y = lerp(D.y, ty, 0.06);
+  const walking = step > 0.12 && !swim;
+  const dp = place(D.x, D.y); if (!dp) return null;
+  const gp = place(G.x, G.y);
+  D.flip = Math.abs(tx - D.x) > 0.1 ? (tx > D.x ? 1 : -1) : gp && gp.x > dp.x ? 1 : -1;
+  const sk = GK * dp.s * 0.95;
+  let y = dp.y;
+  if (swim) { const q = place(pond.x, pond.y); if (q) y = q.y + 70 * sk + Math.sin(t * 2.6) * 6 * sk; }
+  if (walking) y -= Math.abs(Math.sin(t * 14)) * 18 * sk;
+  const asleep = D.mode === 'nap' || s.asleep;
+  return { d: dp.d - 2, svg: duck({ x: dp.x, y, k: sk, flip: D.flip, lw: dlw(sk),
+    step: walking ? Math.sin(t * 14) : 0, rot: walking ? Math.sin(t * 14) * 5 : 0, shadow: !swim, swim,
+    asleep, quack: asleep ? 0 : quackNow(t), flap: !asleep && t % 7 > 6.2 ? Math.abs(Math.sin(t * 30)) : 0 }) };
+}
+function quackNow(t) { const q = t % 6.5; return q > 4.4 && q < 4.9 ? Math.abs(Math.sin((q - 4.4) * 18)) : 0; }
+
+// ------------------------------------------------------------------ the world this frame
+function view(t) {
+  const s = shotAt(t), k = clamp01((t - s.t0) / s.dur);
+  const hour = lerp(s.hour[0], s.hour[1] ?? s.hour[0], k);
+  const wk = job.state.weather?.kind;
+  return { W, H, cam, horizon: H / 2 - F * Math.tan(pitch), place, hour, t, season: job.state.weather?.season, look: job.state.weather?.look,
+    weather: s.weather === 'rain' ? 'rain' : wk === 'snow' || wk === 'fog' || wk === 'cloudy' ? wk : '', items: [], actors: [] };
+}
+
+function visibleItems(s, t) {
+  let list = items;
+  if (job.grow && Number.isFinite(grown)) list = items.filter(it => (job.grow.order[String(it.id)] ?? 0) < grown);
+  // close up, nothing may stand between the camera and Gino: things in front of him step out of the picture
+  const onHim = s.cam?.around === 'gino' || s.cam?.around === 'face';
+  const gp = place(G.x, G.y), k = gp ? GK * gp.s : 0;
+  return list.map(it => {
+    let hidden = it.hidden;
+    if (!hidden && onHim && gp && !TW.FLAT.has(TW.kindOf(it))) {
+      const p = place(it.x, it.y);
+      if (!p || (p.d < gp.d - 20 && Math.abs(p.x - gp.x) < 330 * k + 130 * p.s * (+it.size || 1))) hidden = true;
+    }
+    const pa = popAt[it.id], pop = pa === undefined ? 1 : Math.min(1, Math.max(0, (t - pa) / 0.35)) ** 0.6 * (1 + 0.25 * Math.sin(Math.min(1, (t - pa) / 0.5) * Math.PI));
+    return hidden || pop !== 1 ? { ...it, hidden, pop } : it;
+  });
+}
+
+// ------------------------------------------------------------------ words on top (as in clip.html)
+function wrap(text, maxW) {
+  const words = String(text).split(/\s+/), lines = []; let line = '';
+  for (const wd of words) { const tryL = line ? line + ' ' + wd : wd; if (g.measureText(tryL).width > maxW && line) { lines.push(line); line = wd; } else line = tryL; }
+  if (line) lines.push(line);
+  return lines;
+}
+function roundRect(x, y, ww, hh, r) { g.beginPath(); g.roundRect(x, y, ww, hh, r); }
+
+function caption(text, a, y, style) {
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = a;
+  const big = style === 'title', size = big ? Math.round(W * 0.075) : Math.round(W * 0.066);
+  g.font = big ? `700 ${size}px Fraunces, Georgia, serif` : `700 ${size}px Caveat, 'Comic Sans MS', cursive`;
+  const lines = wrap(text, W * 0.78), lh = size * (big ? 1.15 : 1.1), pad = size * 0.55;
+  const bw = Math.max(...lines.map(l => g.measureText(l).width)) + pad * 2, bh = lines.length * lh + pad * 1.3;
+  const x = (W - bw) / 2, top = y - bh / 2 + (1 - a) * 18 * px;
+  // cartoon style: a thick dark outline instead of a soft shadow
+  g.lineWidth = 5 * px; g.strokeStyle = '#1b1214';
+  g.fillStyle = big ? 'rgba(255,248,232,.97)' : 'rgba(255,255,255,.95)';
+  roundRect(x, top, bw, bh, size * 0.6); g.fill(); g.stroke();
+  g.fillStyle = big ? '#4a3420' : '#3b2a1a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, i) => g.fillText(l, W / 2, top + pad * 0.65 + lh * (i + 0.5)));
+  g.restore();
+}
+
+// a cartoon speech bubble beside his face, with a tail pointing at his mouth
+function speech(text, a) {
+  if (a <= 0) return;
+  const f = headAt(), fx = f.x, fy = f.y, headR = Math.max(20 * px, 300 * f.k);
+  g.save(); g.globalAlpha = a;
+  const size = Math.round(W * 0.064);
+  g.font = `700 ${size}px Caveat, 'Comic Sans MS', cursive`;
+  const lines = wrap(text, W * 0.62), lh = size * 1.08, pad = size * 0.5;
+  const bw = Math.max(...lines.map(l => g.measureText(l).width)) + pad * 2, bh = lines.length * lh + pad * 1.2;
+  const gap = Math.min(H * 0.16, headR * 1.15 + size * 0.6);
+  let by = fy - gap - bh, below = false;
+  if (by < H * 0.25) { by = Math.min(H * 0.8 - bh, fy + gap); below = true; }
+  by += (1 - a) * 14 * px;
+  const bx = Math.max(W * 0.05, Math.min(W * 0.95 - bw, fx - bw * 0.35));
+  const tipX = Math.max(bx + size, Math.min(bx + bw - size, fx)), tipY = below ? fy + headR * 0.45 : fy - headR * 0.45;
+  const baseY = below ? by : by + bh;
+  g.lineWidth = 5 * px; g.strokeStyle = '#1b1214'; g.lineJoin = 'round';
+  g.fillStyle = '#ffffff';
+  // bubble and tail as one outlined shape
+  g.beginPath(); g.roundRect(bx, by, bw, bh, size * 0.7);
+  g.moveTo(tipX - size * 0.45, baseY); g.lineTo(lerp(tipX, fx, 0.5), lerp(baseY, tipY, 0.55)); g.lineTo(tipX + size * 0.2, baseY);
+  g.stroke(); g.fill();
+  g.fillStyle = '#3b2a1a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, i) => g.fillText(l, bx + bw / 2, by + pad * 0.6 + lh * (i + 0.5)));
+  g.restore();
+}
+
+function drawArt(s, t) {
+  const im = art[s.art]; if (!im) return;
+  const a = fade(t, s.t0 + 0.3, s.t1 - 0.1, 0.8), k = clamp01((t - s.t0) / s.dur);
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = a;
+  g.fillStyle = 'rgba(20,14,40,.55)'; g.fillRect(0, 0, W, H);
+  const side = W * 0.72 * (1 + k * 0.05), ratio = (im.naturalHeight || 1) / (im.naturalWidth || 1);
+  const iw = side, ih = side * ratio, x = (W - iw) / 2, y = H * 0.44 - ih / 2;
+  g.lineWidth = 6 * px; g.strokeStyle = '#1b1214';
+  g.fillStyle = '#fffaf0'; roundRect(x - 18 * px, y - 18 * px, iw + 36 * px, ih + 36 * px, 14 * px); g.fill(); g.stroke();
+  g.drawImage(im, x, y, iw, ih);
+  g.restore();
+}
+
+function overlays(t) {
+  const s = shotAt(t);
+  if (s.tint) {   // dreamy colours for night and dream shots
+    const a = fade(t, s.t0, s.t1, 0.8) * s.tint;
+    const grd = g.createRadialGradient(W / 2, H / 2, W * 0.2, W / 2, H / 2, H * 0.75);
+    grd.addColorStop(0, 'rgba(120,80,200,0)'); grd.addColorStop(1, `rgba(70,40,150,${0.55 * a})`);
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  }
+  if (s.art) drawArt(s, t);
+  for (const c of s.captions || []) {
+    const a0 = s.t0 + (c.at || 0), a1 = c.until ? s.t0 + c.until : s.t1;
+    if (c.style === 'speech') { speech(c.text, fade(t, a0, a1, 0.3)); continue; }
+    caption(c.text, fade(t, a0, a1), c.y === 'top' ? H * 0.17 : c.y === 'middle' ? H * 0.5 : H * 0.7, c.style);
+  }
+  if (s.grow && job.grow && grown > 0) {
+    const label = job.grow.labels[Math.min(grown, job.grow.labels.length) - 1];
+    if (label) caption(label, fade(t, s.t0 + 0.2, s.t1 - 0.2, 0.3), H * 0.17, 'title');
+  }
+  if (job.title) caption(job.title, fade(t, 0.2, 3.4), H * 0.17, 'title');
+  const endA = clamp01((t - (total - job.end_seconds)) / 0.6);
+  if (endA > 0) {
+    g.save(); g.globalAlpha = endA;
+    const grd = g.createLinearGradient(0, 0, 0, H * 0.42);
+    grd.addColorStop(0, 'rgba(32,22,12,.55)'); grd.addColorStop(1, 'rgba(32,22,12,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, W, H * 0.42); g.restore();
+    caption(job.end[0], endA, H * 0.16, 'title');
+    if (job.end[1]) caption(job.end[1], endA, H * 0.255);
+  }
+}
+
+// ------------------------------------------------------------------ one frame
+function svgFor(t) {
+  const s = shotAt(t);
+  // the camera moves smoothly to where this shot wants it (close-ups follow him more tightly)
+  const want = aim(s, t);
+  if (!s.__seen) { s.__seen = true; setCamera(want, 1); }
+  else setCamera(want, s.cam?.around === 'face' ? 0.35 : 0.18);
+  const v = curView = view(t);
+  v.actors = actors(s, t);
+  const gp = place(G.x, G.y);
+  if (gp) v.keepClear = { x: gp.x, d: gp.d, w: 330 * GK * gp.s };
+  v.items = visibleItems(s, t);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${TW.scene(v)}</svg>`;
+}
+window.__svgFor = t => svgFor(t);   // for trying the look out in a normal browser
+
+window.clipFrame = async () => {
+  const t = frame / job.fps, i = shots.indexOf(shotAt(t));
+  if (i !== curShot) { curShot = i; startShot(shots[i]); }
+  const s = shots[i];
+  if (s.grow && job.grow) {   // his things pop up one by one over most of the shot
+    const n = Math.floor(clamp01((t - s.t0 - 0.4) / (s.dur * 0.75)) * items.length + 0.0001);
+    if (n !== grown) { for (const it of items) { const o = job.grow.order[String(it.id)] ?? 0; if (o >= grown && o < n) popAt[it.id] = t; } grown = n; }
+  }
+  const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgFor(t)));
+  g.fillStyle = '#bfe3f5'; g.fillRect(0, 0, W, H);
+  if (img) g.drawImage(img, 0, 0, W, H);
+  overlays(t);
+  frame++;
+  return out.toDataURL('image/jpeg', job.quality || 0.9);
+};
+window.clipReady = true;
+})();
+</script>
+</body></html>

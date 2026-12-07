@@ -130,6 +130,13 @@ def _clip_look(wanted: str, memory_gb: float, cpus: int) -> str:
     return "hd" if memory_gb >= 1.8 and cpus >= 2 else "basic"
 
 
+# how his videos are drawn: "cartoon" (a flat 2D TV cartoon of Gino and his meadow, the default, and much quicker
+# to film) or "real" (his 3D world, as on /live). `gino clips style cartoon|real`
+def _clip_style(wanted: str) -> str:
+    return "real" if wanted.strip().lower() == "real" else "cartoon"
+
+
+CLIP_STYLE = _clip_style(os.environ.get("GINO_CLIP_STYLE", "cartoon"))
 CLIP_LOOK = _clip_look(os.environ.get("GINO_CLIP_LOOK", "auto").strip().lower(), _memory_gb(), os.cpu_count() or 1)
 CLIP_SIZE = (1080, 1920) if CLIP_LOOK == "hd" else (720, 1280)  # 9:16, the shape of a phone screen
 # the 3D is drawn smaller, then stretched to fit (much quicker without a graphics card); the words stay full size
