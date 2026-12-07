@@ -61,7 +61,6 @@ window.setupClip = async (j) => {
   w.setQuality(j.detail === 'high' ? 'high' : 'low');
   await w._debug.gino.userData.realReady;   // film the sculpted Gino, not the backup shapes
   if (j.detail === 'fur') w._debug.gino.traverse(n => { if (n.userData.shell) n.visible = true; });   // all his fur, the rest light
-  if (j.film?.toon) w._debug.gino.traverse(n => { if (n.userData.shell) n.visible = false; });   // cartoons: smooth, no fur strands
   // a new thing he made starts beside where it will go: in the clip he carries it to its spot
   if (j.carry) j.state = { ...j.state, habitat: j.state.habitat.map(it => it.id === j.carry.id ? { ...it, x: j.carry.from[0], y: j.carry.from[1] } : it) };
   w.update(j.state);
