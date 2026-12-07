@@ -32,10 +32,11 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
-from . import config, db, keepsakes, live, photo, public, vitals
+from . import config, db, keepsakes, live, photo, public, vitals, voice
 
 log = logging.getLogger("gino.clips")
 KINDS = ("day", "night", "dream", "made", "cute", "tour", "grow")
@@ -590,7 +591,15 @@ def plan(kind: str, now: float | None = None) -> dict:
             "state": state, "shots": shots, "end": _end(), "end_seconds": END_SECONDS, "quality": LOOK["jpeg"],
             "render_scale": config.CLIP_RENDER_SCALE, "detail": LOOK["detail"], "film": LOOK["film"],
             "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": _sound_plan(shots), "style": config.CLIP_STYLE,
-            **extra}
+            "voice": _voiced(config.CLIP_STYLE), **extra}
+
+
+def _voiced(style: str) -> bool:
+    """Cartoon Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
+    if style != "cartoon":
+        return False
+    voice.fetch_soon()  # not here yet: fetched in the background, for the next video
+    return voice.ready()
 
 
 def _sound_plan(shots: list[dict]) -> list[list]:
@@ -697,6 +706,8 @@ def script(job: dict) -> dict:
                     "until": round(t + c.get("until", shot["dur"]), 2)}
             if c.get("style") == "speech":
                 line["speech"] = True  # said by Gino in a bubble beside his face
+                if job.get("voice"):
+                    line["voiced"] = True  # ...and he says it out loud in the video: the polish doesn't read it again
             lines.append(line)
         t += shot["dur"]
     return {"seconds": round(t, 2), "lines": sorted(lines, key=lambda l: l["at"])}
@@ -1026,6 +1037,19 @@ def _render(job: dict, out: str) -> None:
     args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--no-sandbox"]
     total = sum(s["dur"] for s in job["shots"])
     audio_in, audio_filter = _audio_args(job["sounds"], total)
+    tmp = tempfile.TemporaryDirectory(prefix="gino-voice-")
+    if job.get("voice") and voice.path():  # his voice: each bubble said out loud, over his meadow sounds
+        try:
+            said = voice.speak(job, tmp.name)
+        except Exception as e:  # noqa: BLE001  (a video without his voice is still a video)
+            print(f"clip: no voice this time ({e})", file=sys.stderr)
+            said = []
+        if said:
+            v_in, v_parts = voice.mix(said, 1 + len({x[0] for x in job["sounds"]}), voice.rate())
+            audio_in += v_in
+            labels = "".join(f"[gv{i}]" for i in range(len(said)))
+            audio_filter = (audio_filter.replace("[aout]", "[bed]") + ";" + ";".join(v_parts) +
+                            f";[bed]{labels}amix=inputs={len(said) + 1}:normalize=0:duration=first,alimiter=limit=0.9[aout]")
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
            "-f", "image2pipe", "-framerate", str(job["fps"]), "-c:v", "mjpeg", "-i", "-", *audio_in,
            "-filter_complex", audio_filter, "-map", "0:v", "-map", "[aout]", *_video_filter(job),
@@ -1069,6 +1093,7 @@ def _render(job: dict, out: str) -> None:
             enc.kill()
         if os.path.exists(out + ".part.mp4"):
             os.unlink(out + ".part.mp4")
+        tmp.cleanup()
 
 
 if __name__ == "__main__":

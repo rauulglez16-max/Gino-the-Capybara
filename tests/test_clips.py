@@ -841,3 +841,42 @@ def test_the_cartoon_drawings_are_valid_javascript():
     for script in ("cartoon/draw.js", "cartoon/world.js"):
         p = subprocess.run([node, "--check", str(server.STATIC / script)], capture_output=True, text=True)
         assert p.returncode == 0, p.stderr
+
+
+# ---------------------------------------------------------------- cartoon Gino's voice
+
+def test_cartoon_gino_says_his_bubbles_once_his_voice_is_here(monkeypatch):
+    from gino import voice
+    monkeypatch.setattr(config, "CLIP_STYLE", "cartoon")
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    monkeypatch.setattr(voice, "ready", lambda: False)
+    assert clips.plan("day")["voice"] is False  # not here yet: the video is made without it
+    monkeypatch.setattr(voice, "ready", lambda: True)
+    job = clips.plan("day")
+    assert job["voice"] is True
+    said = [l for l in clips.script(job)["lines"] if l.get("speech")]
+    assert said and all(l["voiced"] for l in said)  # so the polish doesn't read them a second time
+    assert all(not l.get("voiced") for l in clips.script(job)["lines"] if not l.get("speech"))
+    monkeypatch.setattr(config, "CLIP_STYLE", "real")
+    assert clips.plan("day")["voice"] is False  # only the cartoon talks
+
+
+def test_he_only_says_his_own_bubbles_in_plain_words():
+    from gino import voice
+    job = {"shots": [{"dur": 3, "captions": [{"text": "Good morning! ☀️", "at": 0.25, "style": "speech"},
+                                              {"text": "A caption, not his words", "at": 1}]},
+                     {"dur": 2, "captions": [{"text": "🥹✨", "at": 0.1, "style": "speech"},
+                                              {"text": "I made that! 🥹", "at": 0.5, "style": "speech"}]}]}
+    got = voice.lines(job)
+    assert [l["say"] for l in got] == ["Good morning!", "I made that!"]
+    assert got[0]["at"] == pytest.approx(0.35) and got[1]["at"] == pytest.approx(3.6)
+
+
+def test_his_voice_is_off_when_dad_says_so(monkeypatch):
+    from gino import voice
+    monkeypatch.setattr(config, "CLIP_VOICE", False)
+    assert not voice.ready()
+    started = []
+    monkeypatch.setattr(voice.threading, "Thread", lambda *a, **k: started.append(1))
+    voice.fetch_soon()
+    assert not started  # and it isn't downloaded either

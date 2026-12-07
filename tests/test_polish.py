@@ -195,3 +195,16 @@ def test_cartoon_videos_keep_their_clean_colours(tmp_path):
                     "-f", "lavfi", "-i", "sine=f=330:d=1.5", "-shortest", "-pix_fmt", "yuv420p", str(src)], check=True)
     polish.make(str(src), str(out), {"lines": []}, voice="", cartoon=True)
     assert out.exists() and out.stat().st_size > 1000
+
+
+def test_the_polish_doesnt_read_lines_gino_already_says(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(polish, "_speak", lambda voice, lines, tmp: seen.extend(lines) or [])
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg isn't installed here")
+    src, out = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=720x1280:r=24:d=1.5",
+                    "-f", "lavfi", "-i", "sine=f=330:d=1.5", "-shortest", "-pix_fmt", "yuv420p", str(src)], check=True)
+    polish.make(str(src), str(out), {"lines": [{"text": "Heave-ho!", "at": 0.1, "speech": True, "voiced": True},
+                                               {"text": "He built a bench", "at": 0.5}]}, voice="x.onnx", cartoon=True)
+    assert [l["say"] for l in seen] == ["He built a bench"]
