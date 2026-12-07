@@ -880,3 +880,39 @@ def test_his_voice_is_off_when_dad_says_so(monkeypatch):
     monkeypatch.setattr(voice.threading, "Thread", lambda *a, **k: started.append(1))
     voice.fetch_soon()
     assert not started  # and it isn't downloaded either
+
+
+def test_the_first_cartoon_video_fetches_his_voice_before_filming(monkeypatch):
+    """A cartoon video planned before his voice was on the server (the very first one) still talks: the voice is
+    fetched just before filming, and the saved script says his lines are said out loud."""
+    from gino import voice
+    monkeypatch.setattr(clips.config, "CLIP_STYLE", "cartoon")
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    here = []
+    monkeypatch.setattr(voice, "wanted", lambda: True)
+    monkeypatch.setattr(voice, "installed", lambda: True)
+    monkeypatch.setattr(voice, "path", lambda: "/v.onnx" if here else "")
+    monkeypatch.setattr(voice, "fetch", lambda: here.append(1) or True)
+    job = clips.plan("day")
+    assert job["voice"] is False
+    got = clips.with_voice(job)
+    assert here and got["voice"] is True
+    assert clips.with_voice({**job, "style": "real"})["voice"] is False  # only the cartoon talks
+
+
+def test_no_voice_says_why(monkeypatch, tmp_path):
+    from gino import voice
+    monkeypatch.setattr(voice, "folder", lambda: tmp_path)
+    monkeypatch.setattr(voice, "wanted", lambda: True)
+    monkeypatch.setattr(voice, "installed", lambda: False)
+    assert "library" in voice.status()
+    assert voice.fetch() is False  # nothing is downloaded when it couldn't be used anyway
+    monkeypatch.setattr(voice, "installed", lambda: True)
+    assert "next cartoon video" in voice.status()
+    (tmp_path / NAME_ONNX).write_bytes(b"x"); (tmp_path / (NAME_ONNX + ".json")).write_text("{}")
+    assert voice.status() == "ready"
+    monkeypatch.setattr(voice, "wanted", lambda: False)
+    assert voice.status().startswith("off")
+
+
+NAME_ONNX = "en-us-kathleen-low.onnx"

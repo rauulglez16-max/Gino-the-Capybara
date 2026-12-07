@@ -40,8 +40,13 @@ def path() -> str:
     p = folder() / NAME
     if not (p.exists() and (folder() / (NAME + ".json")).exists()):
         return ""
+    return str(p) if installed() else ""
+
+
+def installed() -> bool:
+    """Is the voice library (piper-tts, in requirements.txt) on this server?"""
     import importlib.util
-    return str(p) if importlib.util.find_spec("piper") else ""
+    return importlib.util.find_spec("piper") is not None
 
 
 def wanted() -> bool:
@@ -54,7 +59,7 @@ def ready() -> bool:
 
 def fetch_soon() -> None:
     """Fetch his voice in the background if it isn't here yet (so the next video has it). Never blocks."""
-    if not wanted() or path() or _fetching.locked():
+    if not wanted() or path() or not installed() or _fetching.locked():
         return
     failed = folder() / ".failed"
     if failed.exists() and time.time() - failed.stat().st_mtime < RETRY:
@@ -67,6 +72,9 @@ def fetch() -> bool:
     with _fetching:
         if path():
             return True
+        if not installed():
+            log.warning("Gino's voice needs the voice library (piper-tts): pip install -r requirements.txt")
+            return False
         d = folder()
         d.mkdir(parents=True, exist_ok=True)
         try:
@@ -90,6 +98,20 @@ def fetch() -> bool:
             log.warning("Couldn't fetch Gino's voice: %s", e)
             (d / ".failed").touch()
             return False
+
+
+def status() -> str:
+    """One line for `gino clips`: is cartoon Gino's voice ready, and if not, why."""
+    if not wanted():
+        return "off (gino clips voice on)"
+    if path():
+        return "ready"
+    if not installed():
+        return "the voice library isn't installed yet (gino update)"
+    failed = folder() / ".failed"
+    if failed.exists():
+        return "couldn't download it last time; it tries again with the next cartoon video"
+    return "not downloaded yet; it downloads with the next cartoon video (about a minute)"
 
 
 def speakable(text: str) -> str:
