@@ -336,11 +336,13 @@ urllib.request.urlopen(r, timeout=15)' && echo "Sent a test message. Check your 
         ;;
       style)
         case "${3:-}" in
-          cartoon) unset_setting GINO_CLIP_STYLE; systemctl restart gino
-              echo "🎨 New videos will be drawn as a cartoon (quick to film)." ;;
+          plush) unset_setting GINO_CLIP_STYLE; systemctl restart gino
+              echo "🧸 New videos will be a cuddly 3D cartoon (about 15 minutes to film each)." ;;
+          cartoon) set_setting GINO_CLIP_STYLE cartoon; systemctl restart gino
+              echo "🎨 New videos will be drawn as a flat 2D cartoon (quick to film)." ;;
           real) set_setting GINO_CLIP_STYLE real; systemctl restart gino
               echo "🎬 New videos will film his 3D world, like his live page (slower to film)." ;;
-          *) echo "usage: gino clips style cartoon|real"; exit 1 ;;
+          *) echo "usage: gino clips style plush|cartoon|real"; exit 1 ;;
         esac
         ;;
       voice)
@@ -353,14 +355,14 @@ urllib.request.urlopen(r, timeout=15)' && echo "Sent a test message. Check your 
         esac
         ;;
       status)
-        [ "$(setting GINO_CLIPS)" = "1" ] && echo "🎬 The video camera is ON ($( [ "$(setting GINO_CLIPS_PER_DAY)" = "0" ] && echo "only when you ask" || echo "one at $(setting GINO_CLIP_MORNING_HOUR | sed 's/^$/7/'):00 and one at $(setting GINO_CLIP_HOUR | sed 's/^$/19/'):00 by himself"), $(setting GINO_CLIP_LOOK | sed 's/^$/auto/') quality, $(setting GINO_CLIP_STYLE | sed 's/^$/cartoon/') style)" \
+        [ "$(setting GINO_CLIPS)" = "1" ] && echo "🎬 The video camera is ON ($( [ "$(setting GINO_CLIPS_PER_DAY)" = "0" ] && echo "only when you ask" || echo "one at $(setting GINO_CLIP_MORNING_HOUR | sed 's/^$/7/'):00 and one at $(setting GINO_CLIP_HOUR | sed 's/^$/19/'):00 by himself"), $(setting GINO_CLIP_LOOK | sed 's/^$/auto/') quality, $(setting GINO_CLIP_STYLE | sed 's/^$/plush/') style)" \
           || echo "The video camera is OFF (turn on with: gino clips on)"
         if [ "$(setting GINO_CLIP_VOICE)" = "0" ]; then echo "🤫 Cartoon voice: off (gino clips voice on)"
         elif ! /opt/gino/venv/bin/python -c "import piper" 2>/dev/null; then echo "🗣️ Cartoon voice: the voice library isn't installed yet (try: gino update)"
         elif [ -s /opt/gino/data/voices/en-us-kathleen-low.onnx ]; then echo "🗣️ Cartoon voice: ready"
         else echo "🗣️ Cartoon voice: not downloaded yet (it downloads by itself with the next cartoon video)"; fi
         ;;
-      *) echo "usage: gino clips [status|on|test|daily on|off|times M N|quality hd|basic|style cartoon|real|voice on|off|off]"; exit 1 ;;
+      *) echo "usage: gino clips [status|on|test|daily on|off|times M N|quality hd|basic|style plush|cartoon|real|voice on|off|off]"; exit 1 ;;
     esac
     ;;
   polish)
@@ -709,7 +711,7 @@ gino telegram    connect him to your phone (gino telegram test / gino telegram o
 gino whatsapp    connect him to your WhatsApp (gino whatsapp test / webhook / template / off)
 gino social      Bluesky posting: gino social setup | on | off | status
 gino photos      photos in his posts: gino photos on | test | off
-gino clips       his videos: gino clips on | test | daily on|off | times 7 19 | quality hd|basic | style cartoon|real | voice on|off | off
+gino clips       his videos: gino clips on | test | daily on|off | times 7 19 | quality hd|basic | style plush|cartoon|real | voice on|off | off
 gino polish      who polishes his videos: gino polish server | pc | off (and: gino polish voice on/off)
 gino tiktok      send videos to TikTok: gino tiktok setup | mode | auto on/off | privacy | off
 gino shop        his shop: gino shop setup | on | off | sales | status

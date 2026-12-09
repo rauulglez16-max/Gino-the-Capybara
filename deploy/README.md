@@ -319,11 +319,12 @@ when something nice happens. To see them, open your private page and click the *
 - **Copy caption**: copies the words and hashtags to paste into TikTok.
 - **Make a new video**: films one now (pick the story, or let Gino pick).
 
-Videos are **drawn as a cartoon**: a flat 2D Gino with thick lines and big eyes, his duck friend, and a hand-drawn
-version of his meadow with all his real things in their real spots, the real season, weather and time of day. Each
-one takes the server only a minute or two to film. To film his 3D world instead (like his live page, but much
-slower), use `gino clips style real`; `gino clips style cartoon` switches back.
-In the cartoon, Gino **says his speech bubbles out loud** in his own little voice (made on the server, free, no AI
+Videos are a **cuddly 3D kids' cartoon**: a round, soft Gino made of felt with big shiny eyes, his duck friend, and a
+toy-like version of his meadow (lollipop trees, round hills) with all his real things in their real spots, the real
+season, weather and time of day. Each one takes the server about 15 minutes to film. Other looks:
+`gino clips style cartoon` (a flat 2D cartoon, only a minute or two to film) and `gino clips style real` (his 3D world,
+like his live page, slowest); `gino clips style plush` switches back.
+In both cartoons, Gino **says his speech bubbles out loud** in his own little voice (made on the server, free, no AI
 service). The server fetches the voice by itself the first time (about 60 MB); `gino clips voice off` turns it off.
 
 Videos are **full HD** (1080 × 1920, the size TikTok likes best). If your server ever feels too slow,
@@ -340,7 +341,7 @@ press **+**, pick the video, paste the caption, and before posting turn on **AI-
 | `gino clips daily off` | Stop his morning and night videos (he only films when you ask). `daily on` turns them back on |
 | `gino clips times 7 19` | When his morning and night videos start (hours, 0 to 23: here 7am and 7pm) |
 | `gino clips quality hd` | Full HD videos with all the detail (the default). `basic` = the older, quicker look |
-| `gino clips style cartoon` | Draw his videos as a cartoon (the default). `real` = film his 3D world instead |
+| `gino clips style plush` | His videos as a cuddly 3D cartoon (the default). `cartoon` = flat 2D cartoon, `real` = his 3D world |
 | `gino clips voice off` | Cartoon Gino stops saying his speech bubbles out loud. `on` = his voice is back (the default) |
 | `gino clips off` | Stop filming. Videos already made stay on your private page |
 
