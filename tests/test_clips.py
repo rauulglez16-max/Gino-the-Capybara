@@ -804,8 +804,8 @@ def test_only_dad_can_delete_videos(monkeypatch, tmp_path):
 # ---------------------------------------------------------------- the cartoon look
 
 def test_videos_are_drawn_as_a_cartoon_unless_dad_picks_real(monkeypatch):
-    assert config._clip_style("cartoon") == "cartoon" and config._clip_style("") == "cartoon"
-    assert config._clip_style(" Real ") == "real" and config._clip_style("anything") == "cartoon"
+    assert config._clip_style("cartoon") == "cartoon" and config._clip_style("") == "plush"
+    assert config._clip_style(" Real ") == "real" and config._clip_style("anything") == "plush"
     monkeypatch.setattr(config, "CLIP_STYLE", "cartoon")
     job = clips.plan("day")
     assert job["style"] == "cartoon" and clips.camera_page(job) == "cartoon.html"
@@ -815,6 +815,49 @@ def test_videos_are_drawn_as_a_cartoon_unless_dad_picks_real(monkeypatch):
     assert clips.camera_page({"kind": "day"}) == "clip.html"
     # the lighter look on a small server keeps the cartoon
     assert clips.lighter({"kind": "day", "style": "cartoon", "width": 1080, "height": 1920})["style"] == "cartoon"
+
+
+def test_videos_are_a_cuddly_plush_cartoon_by_default(monkeypatch):
+    """Dad's pick (2026-12-09): a soft 3D kids' cartoon. The flat cartoon and the real 3D stay as choices."""
+    assert config._clip_style(" Plush ") == "plush"
+    monkeypatch.setattr(config, "CLIP_STYLE", "plush")
+    job = clips.plan("day")
+    assert job["style"] == "plush" and clips.camera_page(job) == "plush.html"
+    assert "unsharp" not in clips._video_filter({"detail": "fur", "style": "plush"})[1]
+    assert clips.lighter({**job, "width": 1080, "height": 1920})["style"] == "plush"
+    from gino import polish
+    assert polish._is_cartoon('{"style": "plush"}')  # clean colours, no film effects
+
+
+def test_plush_gino_talks_too(monkeypatch):
+    from gino import voice
+    monkeypatch.setattr(config, "CLIP_STYLE", "plush")
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    monkeypatch.setattr(voice, "ready", lambda: True)
+    assert clips.plan("day")["voice"] is True
+
+
+def test_the_plush_camera_has_the_same_controls_and_its_gino():
+    import json
+    import shutil
+    import subprocess
+    from gino import server
+    page = (server.STATIC / "plush.html").read_text(encoding="utf-8")
+    for need in ("window.setupClip", "window.clipFrame", "window.clipReady = true", "/static/plush/world.js",
+                 "/static/cartoon/draw.js"):
+        assert need in page
+    meta = json.loads((server.STATIC / "plush" / "gino.json").read_text())
+    size = (server.STATIC / "plush" / "gino.bin").stat().st_size
+    for part in ("body", "head"):
+        for key in ("pos", "idx"):
+            start, n = meta[part][key]
+            assert start % 2 == 0 and start + n * 2 <= size  # int16 positions and uint16 triangles, inside the file
+    assert size < 1_000_000  # small enough to load quickly
+    node = shutil.which("node")
+    if node:   # the world is a module: check it parses
+        p = subprocess.run([node, "--check", "--input-type=module"], input=(server.STATIC / "plush" / "world.js").read_text(),
+                           capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
 
 
 def test_cartoon_lines_arent_sharpened():

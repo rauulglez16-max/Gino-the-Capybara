@@ -606,8 +606,8 @@ def plan(kind: str, now: float | None = None) -> dict:
 
 
 def _voiced(style: str) -> bool:
-    """Cartoon Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
-    if style != "cartoon":
+    """Cartoon (and plush) Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
+    if style not in config.DRAWN_STYLES:
         return False
     voice.fetch_soon()  # not here yet: fetched in the background (and for sure just before filming: with_voice())
     return voice.ready()
@@ -617,7 +617,7 @@ def with_voice(job: dict, cid: int | None = None) -> dict:
     """Just before filming: a cartoon video gets his voice, fetched now if it isn't on the server yet (about a minute,
     only the first time). So even the first cartoon video talks, and one planned before the voice arrived does too.
     The saved job and script are updated, so the polish knows his lines are already said out loud."""
-    if job.get("style") != "cartoon":
+    if job.get("style") not in config.DRAWN_STYLES:
         return job
     if voice.wanted() and not voice.path() and voice.installed():
         if cid is not None:
@@ -1056,15 +1056,15 @@ def _video_filter(job: dict) -> list[str]:
     """The browser's frames are JPEGs (full-range BT.601 colours): turn them into the standard video colours phones
     expect, so his meadow isn't washed out or too dark on TikTok. The HD look also sharpens the stretched 3D a touch."""
     vf = "scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709:flags=lanczos"
-    if job.get("detail") in ("fur", "high") and job.get("style") != "cartoon":  # crisp cartoon lines need no sharpening
+    if job.get("detail") in ("fur", "high") and job.get("style") not in config.DRAWN_STYLES:  # cartoons need no sharpening
         vf += ",unsharp=5:5:0.45:5:5:0"
     return ["-vf", vf + ",format=yuv420p"]
 
 
 def camera_page(job: dict) -> str:
-    """The page that films it: the 2D cartoon (cartoon.html) or his 3D world (clip.html). Jobs saved before the
-    cartoon look (no "style") are filmed in 3D, as they were planned."""
-    return "cartoon.html" if job.get("style") == "cartoon" else "clip.html"
+    """The page that films it: the plush 3D cartoon (plush.html), the 2D cartoon (cartoon.html) or his 3D world
+    (clip.html). Jobs saved before the cartoon looks (no "style") are filmed in 3D, as they were planned."""
+    return {"plush": "plush.html", "cartoon": "cartoon.html"}.get(job.get("style") or "", "clip.html")
 
 
 def _render(job: dict, out: str) -> None:

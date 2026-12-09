@@ -101,9 +101,9 @@ def maybe_polish(now: float | None = None) -> int | None:
 
 
 def _is_cartoon(job: str | None) -> bool:
-    """Was this video drawn as a cartoon (clips.py, job["style"])?"""
+    """Was this video drawn as a cartoon, flat or plush (clips.py, job["style"])?"""
     try:
-        return (json.loads(job) if job else {}).get("style") == "cartoon"
+        return (json.loads(job) if job else {}).get("style") in config.DRAWN_STYLES
     except (ValueError, AttributeError):
         return False
 

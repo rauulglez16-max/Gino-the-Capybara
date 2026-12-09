@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<!-- Gino's plush video camera (dad's pick "C: Cuddly plush", 2026-12-09). Same setupClip / clipFrame as clip.html and
+     cartoon.html, but it films a soft 3D kids-cartoon Gino made of felt, his duck and a toy-like version of his meadow
+     (plush/world.js), with his real things in their real spots and the real season, weather and time of day. Only
+     opened by the server's own headless browser (gino/clips.py). -->
+<title>Gino's plush camera</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#a9dcf6}
+  @font-face{font-family:Fraunces;src:url(/static/welcome/fonts/fraunces.woff2) format('woff2');font-weight:100 900}
+  @font-face{font-family:Caveat;src:url(/static/welcome/fonts/caveat.woff2) format('woff2');font-weight:400 700}
+  canvas{display:block}
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/" } }
+</script>
+<script src="/static/cartoon/draw.js?v=1"></script>
+</head><body>
+<canvas id="world"></canvas>
+<script type="module">
+const ease = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const smooth = k => k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const fade = (t, a, b, edge = 0.45) => clamp01(Math.min((t - a) / edge, (b - t) / edge));   // 0..1 in, hold, out
+const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const { faceFor, FACES } = window.Toon;   // his faces for each feeling (shared with the 2D cartoon)
+
+let THREE, P, cellOf, W, H, px = 1, job, g, out, shots = [], total = 0, frame = 0, curShot = -1, items = [];
+let grown = Infinity, popAt = {};
+const art = {}, built = new Map();
+// Gino and his duck, in meadow squares (x 0..15 left to right, y 0..9 back to front); yaw: which way he faces
+// (0 = towards +x, the right of the meadow; as on /live, so the shots' camera angles mean the same)
+const G = { x: 7, y: 5, yaw: 0, walk: null, act: 'idle', face: 'calm', carrying: null, petAt: -9, swimIn: null, walkEnd: 0 };
+const D = { x: 8, y: 5.2, yaw: 0, mode: 'follow', seen: false };
+
+function loadImage(src) {
+  return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+}
+const itemById = id => items.find(it => it.id === id);
+const inGrid = (x, y) => [Math.max(-0.6, Math.min(15.6, x)), Math.max(0.2, Math.min(9.6, y))];
+const ponds = () => items.filter(it => P.kindOf(it) === 'pond' && !it.hidden);
+const yawTo = (x0, y0, x1, y1) => Math.atan2(-(y1 - y0), x1 - x0);
+
+window.setupClip = async (j) => {
+  job = j; W = j.width; H = j.height; px = W / 720;
+  THREE = await import('three');
+  const { createPlush, cell } = await import('/static/plush/world.js?v=1');
+  cellOf = cell;
+  await Promise.all([document.fonts.load('700 40px Fraunces'), document.fonts.load('700 40px Caveat')]).catch(() => {});
+  for (const s of j.shots) if (s.art && !art[s.art]) art[s.art] = await loadImage(s.art);
+  // the 3D is drawn a little smaller and stretched to fit (quicker without a graphics card); the words stay full size
+  const rs = j.render_scale || 1, cv = document.getElementById('world');
+  P = await createPlush(cv, { W: Math.round(W * rs), H: Math.round(H * rs), season: j.state.weather?.season, look: j.state.weather?.look });
+  items = (j.state.habitat || []).map(it => ({ ...it }));
+  if (j.carry) { const it = itemById(j.carry.id); if (it) { it.x = j.carry.from[0]; it.y = j.carry.from[1]; } }
+  for (const it of items) { const o = P.build(it); built.set(it.id, o); P.itemsGroup.add(o); }
+  const at = j.start?.at || j.state.pos || [7, 5];
+  [G.x, G.y] = inGrid(+at[0], +at[1]);
+  if (j.start?.facing) G.yaw = yawTo(G.x, G.y, +j.start.facing[0], +j.start.facing[1]);
+  else G.yaw = -Math.PI / 2 + 0.6;   // turned a little towards the front of his meadow
+  D.x = G.x - 1.1; D.y = G.y + 0.3;
+  let t = 0; shots = j.shots.map(s => { const o = { ...s, t0: t, t1: t + s.dur }; t += s.dur; return o; });
+  total = t;
+  out = document.createElement('canvas'); out.width = W; out.height = H; g = out.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  return Math.round(total * j.fps);
+};
+
+function shotAt(t) { return shots.find(s => t < s.t1) || shots[shots.length - 1]; }
+
+// ------------------------------------------------------------------ what happens in each shot (as in cartoon.html)
+const ACT = { idle: 'idle', look: 'idle', graze: 'graze', sit: 'sit', sniff: 'sniff', roll: 'roll', stretch: 'stretch',
+  dance: 'dance', hops: 'hop', hop: 'hop', nap: 'sleep', curl: 'sleep', orange: 'orange', swim: 'swim', sleep: 'sleep' };
+
+function walkTo(x, y, t, dur, then) {
+  [x, y] = inGrid(x, y);
+  const d = Math.hypot(x - G.x, y - G.y);
+  if (d < 0.05) { G.walk = null; if (then) then(); return; }
+  G.walk = { x0: G.x, y0: G.y, x1: x, y1: y, t0: t, t1: t + Math.min(dur, Math.max(0.6, d / 1.6)), then, yaw0: G.yaw, yaw1: yawTo(G.x, G.y, x, y) };
+}
+// stand beside one of his things, facing it (d: how far, in squares; a: which side)
+function besideIt(p, d, a) {
+  const k = Math.max(0.75, d * 0.5) * Math.max(0.7, Math.min(1.6, +p.size || 1));
+  return inGrid(p.x + Math.cos(a) * k, p.y - Math.sin(a) * k);
+}
+
+function startShot(s) {
+  const t = s.t0;
+  for (const it of items) it.hidden = false;
+  if (job.grow) {
+    const was = grown;
+    grown = s.grown === 0 ? 0 : s.grow ? (Number.isFinite(grown) ? grown : 0) : Infinity;
+    if (grown === Infinity && Number.isFinite(was)) for (const it of items) if ((job.grow.order[String(it.id)] ?? 0) >= was) popAt[it.id] = t;
+  }
+  G.walk = null;
+  if (G.swimIn && !(s.near && !s.near.dist)) { G.y = G.swimIn.y + 0.6 + 0.5 * (+G.swimIn.size || 1); }   // out of the water
+  G.swimIn = null;
+  G.act = s.asleep ? 'sleep' : ACT[s.cute] || ACT[s.pose] || 'idle';
+  G.face = s.asleep ? 'asleep' : faceFor(s.emotion || job.state.emotion);
+  G.cute = !!s.cute;
+  if (s.near) {   // a quick cut: he's already beside one of his things (or in his pond), facing it
+    const p = itemById(s.near.id);
+    if (p) {
+      const d = s.near.dist || 0;
+      if (!d) { G.x = p.x; G.y = p.y; if (P.kindOf(p) === 'pond') G.swimIn = p; }
+      else { [G.x, G.y] = besideIt(p, d, s.near.side || 0); G.yaw = yawTo(G.x, G.y, p.x, p.y); }
+    }
+  }
+  if (G.act === 'swim' && !G.swimIn) {   // swimming: in his nearest pond
+    const ps = ponds();
+    if (ps.length) { const p = ps.sort((a, b) => Math.hypot(a.x - G.x, a.y - G.y) - Math.hypot(b.x - G.x, b.y - G.y))[0]; G.x = p.x; G.y = p.y; G.swimIn = p; }
+    else G.act = 'hop';
+  }
+  if (s.go) {   // trot over to one of his things and stand beside it, facing it
+    const p = itemById(s.go.id);
+    if (p) { const a = Math.atan2(-(G.y - p.y), G.x - p.x), [x, y] = besideIt(p, s.go.near || 1.9, a);
+      walkTo(x, y, t, s.dur * 0.7, () => { G.yaw = yawTo(G.x, G.y, p.x, p.y); }); }
+  }
+  if (s.carry && job.carry) {   // he walks over to the new thing, lifts it onto his back and sets off with it
+    const p = itemById(job.carry.id);
+    if (p) { const a = Math.atan2(-(G.y - p.y), G.x - p.x), [x, y] = besideIt(p, 1.6, a);
+      walkTo(x, y, t, s.dur * 0.5, () => { G.carrying = { it: p, liftAt: G.walkEnd, from: [p.x, p.y] }; }); }
+  } else if (G.carrying && job.carry) {   // carrying it: walk to its real spot and put it down
+    const to = job.carry.to, a = Math.atan2(-(G.y - to[1]), G.x - to[0]);
+    const [x, y] = inGrid(to[0] + Math.cos(a) * 0.9, to[1] - Math.sin(a) * 0.9);
+    walkTo(x, y, t, s.dur * 0.7, () => { const c = G.carrying; if (c) { c.it.x = to[0]; c.it.y = to[1]; c.downAt = G.walkEnd; } });
+  }
+  if (s.pet) G.petAt = t;
+  if (G.cute && !G.walk) G.turnTo = 'camera';   // a cute pose: he turns to the camera
+  else G.turnTo = null;
+  // the duck: what he's up to (his own wish, like on the live page)
+  const a = job.state.duck?.activity || 'follow_gino';
+  D.mode = s.asleep ? (a === 'sit_on_gino' ? 'ride' : 'nap') : a === 'sit_on_gino' && !G.walk ? 'ride'
+    : (a === 'swim' || a === 'dabble' || G.swimIn) && ponds().length ? 'swim' : a === 'nap_by_gino' ? 'beside' : 'follow';
+  if (G.swimIn) D.mode = a === 'sit_on_gino' ? 'ride' : 'swim';
+}
+
+// ------------------------------------------------------------------ the camera (as in clip.html)
+//   around: 'gino' (his middle), 'face' (his face, for close-ups), 'home' (the middle of his meadow) or [x, y] grid
+//   from/to: [distance, height, angle] at the start and end of the shot; angle 0 is straight in front of his face
+function direct(s, t) {
+  const k = ease(clamp01((t - s.t0) / s.dur)), c = s.cam || {}, onHim = c.around === 'gino' || c.around === 'face';
+  const root = P.gino.root;
+  let centre;
+  if (c.around === 'face') centre = P.faceAt(new THREE.Vector3());
+  else if (c.around === 'gino') centre = new THREE.Vector3(root.position.x, Math.max(0, root.position.y) + 0.7, root.position.z);
+  else if (Array.isArray(c.around)) centre = cellOf(c.around[0], c.around[1]).add(new THREE.Vector3(0, 0.8, 0));
+  else centre = new THREE.Vector3(0, 0.6, 0);
+  const a = c.from || [24, 12, -0.6], b = c.to || a;
+  const dist = lerp(a[0], b[0], k), high = lerp(a[1], b[1], k), ang = lerp(a[2], b[2], k);
+  if (s.__face === undefined) s.__face = onHim ? root.rotation.y : 0;
+  else if (c.track && onHim) s.__face += angDiff(s.__face, root.rotation.y) * 0.08;
+  const yaw = s.__face + ang;
+  const want = new THREE.Vector3(centre.x + Math.cos(yaw) * dist, Math.max(0.35, centre.y + high), centre.z - Math.sin(yaw) * dist);
+  const cam = P.camera;
+  const f = c.around === 'face' ? 0.35 : 0.18;
+  if (s.__seen) { cam.position.lerp(want, f); s.__look.lerp(centre, f); }
+  else { cam.position.copy(want); s.__look = centre.clone(); s.__seen = true; }
+  cam.lookAt(s.__look);
+  clearView(onHim, Array.isArray(c.around), cam.position, s.__look);
+  return centre;
+}
+// in close-ups nothing may stand between the camera and Gino: things in the way step out of the picture
+function clearView(onHim, around, from, to) {
+  const seg = to.clone().sub(from), len2 = seg.lengthSq() || 1, box = new THREE.Box3(), sph = new THREE.Sphere();
+  for (const o of P.itemsGroup.children) {
+    if (o.userData.carried || o.userData.flat) { o.userData.clear = true; continue; }
+    if (o.position.distanceTo(from) < Math.max(2.5, 3 * o.userData.base)) { o.userData.clear = false; continue; }   // right in front of the lens
+    if (!onHim && !around) { o.userData.clear = true; continue; }
+    if (o.userData.r === undefined) { box.setFromObject(o).getBoundingSphere(sph); o.userData.r = Math.min(3, sph.radius); o.userData.mid = sph.center.y - o.position.y; }
+    const rel = o.position.clone(); rel.y += o.userData.mid;
+    const raw = rel.clone().sub(from).dot(seg) / len2, k = clamp01(raw);   // raw < 1: nearer the camera than Gino
+    o.userData.clear = !(raw < 0.98 && rel.distanceTo(seg.clone().multiplyScalar(k).add(from)) < o.userData.r * 0.85 + 0.25);
+  }
+}
+
+// ------------------------------------------------------------------ Gino this frame
+const gp = (x, y) => cellOf(x, y);
+function actors(s, t) {
+  const st = t - s.t0, R = P.gino;
+  let moving = false;
+  if (G.walk) {
+    const w = G.walk, q = clamp01((t - w.t0) / (w.t1 - w.t0));
+    G.x = lerp(w.x0, w.x1, smooth(q)); G.y = lerp(w.y0, w.y1, smooth(q)); moving = q < 1;
+    G.yaw = w.yaw0 + angDiff(w.yaw0, w.yaw1) * smooth(clamp01((t - w.t0) / 0.35));
+    if (q >= 1) { G.walk = null; G.walkEnd = t; if (w.then) w.then(); }
+  }
+  if (G.turnTo === 'camera') {   // a cute pose: turn to face the camera
+    const c = P.camera.position, want = Math.atan2(-(c.z - R.root.position.z), c.x - R.root.position.x) - 0.35;
+    G.yaw += angDiff(G.yaw, want) * 0.12;
+  }
+  const act = moving ? 'walk' : G.act;
+  const f = { ...(FACES[G.face] || FACES.calm) };
+  // pose: everything starts from standing still, breathing
+  let y = 0, sq = 1 + Math.sin(t * 2.2) * 0.012, pitch = 0, roll = 0, yawOff = 0, sx = 1;
+  let hp = 0.06 * Math.sin(t * 0.9), hr = 0.05 * Math.sin(t * 0.7), hy = 0.12 * Math.sin(t * 0.45);   // head: pitch (nose up +), roll, turn
+  const legs = [0, 0, 0, 0]; let legTuck = 1, orange = false, earFlick = 0;
+  if (act === 'walk') {   // a happy, bouncy trot
+    const ph = t * 9, h = Math.abs(Math.sin(ph));
+    y = h * 0.09; sq = 1 + 0.06 * h - 0.08 * Math.pow(1 - h, 6); roll = Math.sin(ph) * 0.06; hp = -Math.sin(ph) * 0.05; hr = -Math.sin(ph) * 0.05; hy = 0;
+    legs[0] = legs[3] = Math.sin(ph) * 0.55; legs[1] = legs[2] = -Math.sin(ph) * 0.55;
+  } else if (act === 'sit') { pitch = 0.3; y = -0.08; legs[0] = legs[1] = -0.35; legs[2] = legs[3] = 1.0; hp += -0.2; }
+  else if (act === 'graze') { hp = -0.55 + Math.sin(t * 6) * 0.04; hy = 0.1 * Math.sin(t * 0.8); f.lidT = 0.4; f.mouth = Math.sin(t * 10) > 0 ? 'smile' : 'o-small'; }
+  else if (act === 'sniff') { hp = 0.12 + Math.sin(t * 16) * 0.04; hy = 0.25 * Math.sin(t * 1.3); f.mouth = 'o-small'; earFlick = 1; }
+  else if (act === 'roll') { roll = Math.PI * 0.62 + Math.sin(t * 5) * 0.12; y = 0.42 - 0.45 * Math.cos(roll); hr = -roll * 0.45; hp = 0.1;   // belly up, wiggling, face to us
+    legs.forEach((_, i) => legs[i] = Math.sin(t * 8 + i) * 0.6); f.mouth = 'grin'; f.lidT = 1; f.closed = true; }
+  else if (act === 'stretch') { const q = smooth(clamp01(st / 0.8)) * (1 - smooth(clamp01((st - s.dur + 0.6) / 0.6)) * 0.5);
+    sx = 1 + 0.15 * q; sq = 1 - 0.08 * q; pitch = -0.15 * q; legs[0] = legs[1] = -0.8 * q; legs[2] = legs[3] = 0.6 * q; hp = 0.4 * q; if (q > 0.6) { f.lidT = 1; f.closed = true; f.mouth = 'o'; } }
+  else if (act === 'dance') { const beat = Math.floor(t * 2.6) % 2 ? 1 : -1; yawOff = beat * 0.35; y = Math.abs(Math.sin(t * 8.2)) * 0.12; roll = Math.sin(t * 8.2) * 0.12; hr = beat * 0.15;
+    legs[0] = Math.sin(t * 16) * 0.6; legs[1] = -legs[0]; f.mouth = 'grin'; f.lidT = 0; earFlick = 1; }
+  else if (act === 'hop') { const h = Math.abs(Math.sin(t * 6)); y = h * 0.4; sq = h < 0.12 ? 0.86 : 1.06; legs[0] = legs[1] = -0.5 * h; legs[2] = legs[3] = 0.5 * h; f.mouth = 'grin'; earFlick = 1; }
+  else if (act === 'sleep') { y = -0.16; sq = 0.86 + Math.sin(t * 1.6) * 0.015; legTuck = 0.25; hp = -0.25 + Math.sin(t * 1.6) * 0.02; hr = 0.18; hy = 0.2;
+    f.lidT = 1; f.closed = true; f.mouth = 'smile'; }
+  else if (act === 'orange') { orange = true; hp = 0.05 + Math.sin(t * 5) * 0.04; hr = Math.sin(t * 3) * 0.08; f.mouth = 'o-small'; }
+  else if (act === 'swim') { f.lidT = 0.6; f.mouth = 'smile'; }
+  // a pat on the head: a happy hop and hearts
+  const pt = t - G.petAt;
+  if (pt >= 0 && pt < 1.4 && act !== 'sleep' && act !== 'swim') { const h = Math.sin(clamp01(pt / 0.6) * Math.PI); y += h * 0.35; f.lidT = 1; f.closed = true; f.mouth = 'grin'; earFlick = 1; }
+  // talking: his mouth moves while he says his words (with his voice: exactly while he says them)
+  let talk = 0;
+  for (const c of s.captions || []) if (c.style === 'speech' || (c.his && c.said)) {
+    const a0 = s.t0 + (c.at || 0), a1 = c.until ? s.t0 + c.until : s.t1 - 0.3;
+    const [from, to] = c.said ? [a0 + c.said[0], a0 + c.said[0] + c.said[1]] : [a0, Math.min(a1, a0 + 0.25 + String(c.text).length * 0.07)];
+    if (t > from && t < to && !f.closed) talk = 0.15 + 0.75 * Math.pow(Math.abs(Math.sin((t - from) * Math.PI * 4.3)), 0.8);
+  }
+  // in the water: only his head and shoulders show above it, bobbing gently
+  const at = G.swimIn ? gp(G.swimIn.x, G.swimIn.y) : gp(G.x, G.y);
+  if (G.swimIn) { y = -0.62 + Math.sin(t * 2.2) * 0.03; legTuck = 0.3; G.yaw += 0.004; }
+  R.root.position.set(at.x, y, at.z);
+  R.root.rotation.set(0, G.yaw + yawOff, 0);
+  R.body.rotation.set(roll, 0, pitch);
+  R.body.scale.set(sx / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+  R.head.rotation.set(hr, hy, hp);
+  R.legs.forEach((l, i) => { l.rotation.z = legs[i]; l.scale.y = legTuck; });
+  R.ears.forEach((e, i) => { const s2 = i ? 1 : -1; e.rotation.x = s2 * 0.35 + s2 * 0.25 * Math.max(0, Math.sin(t * 7)) * earFlick + s2 * 0.15 * Math.pow(Math.max(0, Math.sin(t * 1.9 + i)), 12); });
+  R.orange.visible = orange;
+  // eyes: blinking now and then, sleepy lids, shut when asleep or delighted
+  let blink = 0; for (const p of [3.3, 5.7]) { const q = (t + p * 0.37) % p; if (q < 0.14) blink = Math.max(blink, 1 - Math.abs(q - 0.07) / 0.07); }
+  const lid = f.closed ? 1 : Math.max(f.lidT || 0, blink);
+  R.lids.forEach(l => { l.rotation.x = lerp(-1.9, -0.05, lid); });
+  R.eyes.forEach(({ iris }) => { iris.scale.setScalar(f.pup || 1); iris.position.set((f.look?.[0] || 0) * 0.0006, -(f.look?.[1] || 0) * 0.0006, 0); });
+  // mouth
+  const M = R.mouth;
+  const open = talk > 0 ? talk : f.mouth === 'grin' ? 0.45 : f.mouth === 'talk' ? 0.4 : 0;
+  const round = !talk && (f.mouth === 'o' || f.mouth === 'o-small');
+  M.inside.visible = M.tongue.visible = M.lip.visible = open > 0.04; M.oMouth.visible = round;
+  M.smile.visible = open <= 0.04 && !round;
+  const w = 0.055 + 0.015 * open, h = 0.115 * open;
+  M.inside.scale.set(1, h, w); M.tongue.scale.set(1, h * 0.45, w * 0.6); M.tongue.position.y = -h * 0.5; M.lip.scale.set(1, 1, w * 2.1);
+  const r0 = f.mouth === 'o' ? 0.035 : 0.022; M.oMouth.scale.set(1, r0 * 1.2, r0); M.oMouth.position.y = -0.01;
+  M.smile.rotation.x = f.mouth === 'frown' ? Math.PI : 0; M.smile.position.y = f.mouth === 'frown' ? -0.005 : 0.03;
+  // hearts after a pat
+  P.hearts.forEach((hh, i) => {
+    const q = (pt - 0.2 - i * 0.18) / 1.4;
+    if (q < 0 || q > 1 || act === 'sleep') { hh.visible = false; return; }
+    hh.visible = true; hh.position.set(at.x + (i - 1.5) * 0.3, 1.5 + q * 1.1 + Math.max(0, y), at.z);
+    hh.scale.setScalar(0.17 * Math.min(1, q * 5) * (1 - Math.pow(q, 6))); hh.lookAt(P.camera.position); hh.rotation.z += Math.sin(q * 8 + i) * 0.2;
+  });
+  // carrying something: it rises onto his back, rides there, then comes down in its new spot
+  const c = G.carrying;
+  if (c) {
+    const o = built.get(c.it.id);
+    const up = c.liftAt !== undefined ? smooth(clamp01((t - c.liftAt) / 0.6)) : 0;
+    const down = c.downAt !== undefined ? smooth(clamp01((t - c.downAt) / 0.6)) : 0;
+    const back = R.root.localToWorld(new THREE.Vector3(-0.1, 1.15, 0));
+    const ground = gp(...(down > 0 ? [c.it.x, c.it.y] : c.from));
+    const lift = down > 0 ? 1 - down : up;
+    if (o) {
+      o.userData.carried = lift > 0 && down < 1;
+      o.position.lerpVectors(ground, back, lift); o.position.y += Math.sin(lift * Math.PI) * 0.4;
+      o.scale.setScalar(o.userData.base * lerp(1, 0.4, lift));
+      if (lift > 0) o.rotation.y = G.yaw;
+    }
+    if (down >= 1) G.carrying = null;
+  }
+  return { act, at };
+}
+
+function duckNow(s, t) {
+  const Dk = P.duck, u = Dk.userData, R = P.gino.root;
+  if (!job.state.duck) { Dk.visible = false; return; }
+  Dk.visible = true;
+  let tx, ty, swim = false, ride = false;
+  const pond = G.swimIn || ponds()[0];
+  if (D.mode === 'ride') { ride = true; }
+  else if (D.mode === 'swim' && pond) { const a = t * 0.35; tx = pond.x + Math.cos(a) * 0.55 * Math.min(1.4, +pond.size || 1); ty = pond.y - Math.sin(a) * 0.4; swim = true; }
+  else {   // beside him, a little behind, waddling after him when he moves
+    const side = G.act === 'roll' ? -1 : 1, back = -0.55, sideD = 0.75 * side;
+    tx = G.x + Math.cos(G.yaw) * back + Math.sin(G.yaw) * sideD; ty = G.y - (Math.sin(G.yaw) * back - Math.cos(G.yaw) * sideD);
+  }
+  const asleep = D.mode === 'nap' || s.asleep;
+  let walking = false;
+  if (ride) {   // sitting on his back
+    const p = R.localToWorld(new THREE.Vector3(-0.15, 1.08, 0)); Dk.position.copy(p); Dk.rotation.set(0, R.rotation.y, 0); Dk.scale.setScalar(0.8);
+  } else {
+    [tx, ty] = inGrid(tx, ty);
+    if (!D.seen || Math.hypot(tx - D.x, ty - D.y) > 6) { D.x = tx; D.y = ty; D.seen = true; }
+    const step = Math.hypot(tx - D.x, ty - D.y);
+    const ox = D.x, oy = D.y;
+    D.x = lerp(D.x, tx, 0.06); D.y = lerp(D.y, ty, 0.06);
+    walking = step > 0.12 && !swim;
+    if (Math.hypot(D.x - ox, D.y - oy) > 0.004) D.yaw += angDiff(D.yaw, yawTo(ox, oy, D.x, D.y)) * 0.2;
+    else { const gpn = R.position; D.yaw += angDiff(D.yaw, Math.atan2(-(gpn.z - Dk.position.z), gpn.x - Dk.position.x)) * 0.1; }
+    const p = cellOf(D.x, D.y);
+    Dk.position.set(p.x, swim ? -0.16 + Math.sin(t * 2.6) * 0.02 : walking ? Math.abs(Math.sin(t * 14)) * 0.04 : 0, p.z);
+    Dk.rotation.set(walking ? Math.sin(t * 14) * 0.1 : 0, D.yaw, 0); Dk.scale.setScalar(1);
+  }
+  u.body.position.y = asleep ? -0.1 : 0;
+  u.head.position.set(asleep ? 0.05 : 0.18, asleep ? 0.42 : 0.6, 0);
+  u.head.rotation.z = asleep ? -0.4 : 0.1 * Math.sin(t * 3);
+  const qk = t % 6.5, quack = !asleep && qk > 4.4 && qk < 4.9 ? Math.abs(Math.sin((qk - 4.4) * 18)) : 0;
+  u.lower.position.y = -0.02 - quack * 0.04;
+  u.eyes.forEach(e => e.scale.y = asleep ? 0.15 : 1);
+  const flap = !asleep && t % 7 > 6.2 ? Math.abs(Math.sin(t * 30)) : 0;
+  for (const s2 of [-1, 1]) { u['w' + s2].rotation.x = s2 * flap * 0.8; u['f' + s2].visible = !swim && !ride; u['f' + s2].position.x = 0.03 + (walking ? Math.sin(t * 14 + (s2 > 0 ? 0 : Math.PI)) * 0.06 : 0); }
+}
+
+// ------------------------------------------------------------------ his things this frame
+function placeItems(s, t) {
+  const showN = job.grow && Number.isFinite(grown) ? grown : Infinity;
+  for (const it of items) {
+    const o = built.get(it.id); if (!o) continue;
+    if (o.userData.carried) { o.visible = true; continue; }
+    const p = cellOf(it.x, it.y); o.position.set(p.x, P.kindOf(it) === 'pond' ? 0 : 0, p.z);
+    let vis = !it.hidden && o.userData.clear !== false;
+    if (job.grow && (job.grow.order[String(it.id)] ?? 0) >= showN) vis = false;
+    const pa = popAt[it.id], pop = pa === undefined ? 1 : Math.min(1, Math.max(0, (t - pa) / 0.35)) ** 0.6 * (1 + 0.25 * Math.sin(Math.min(1, (t - pa) / 0.5) * Math.PI));
+    o.visible = vis && pop > 0.01;
+    if (!G.carrying || G.carrying.it.id !== it.id) o.scale.setScalar(o.userData.base * pop);
+  }
+}
+
+// ------------------------------------------------------------------ words on top (as in cartoon.html)
+function wrap(text, maxW) {
+  const words = String(text).split(/\s+/), lines = []; let line = '';
+  for (const wd of words) { const tryL = line ? line + ' ' + wd : wd; if (g.measureText(tryL).width > maxW && line) { lines.push(line); line = wd; } else line = tryL; }
+  if (line) lines.push(line);
+  return lines;
+}
+function roundRect(x, y, ww, hh, r) { g.beginPath(); g.roundRect(x, y, ww, hh, r); }
+const INK = '#3b2a5c';   // soft purple outlines: friendly, like a kids' show
+
+function caption(text, a, y, style) {
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = a;
+  const big = style === 'title', size = big ? Math.round(W * 0.075) : Math.round(W * 0.066);
+  g.font = big ? `700 ${size}px Fraunces, Georgia, serif` : `700 ${size}px Caveat, 'Comic Sans MS', cursive`;
+  const lines = wrap(text, W * 0.78), lh = size * (big ? 1.15 : 1.1), pad = size * 0.55;
+  const bw = Math.max(...lines.map(l => g.measureText(l).width)) + pad * 2, bh = lines.length * lh + pad * 1.3;
+  const x = (W - bw) / 2, top = y - bh / 2 + (1 - a) * 18 * px;
+  g.shadowColor = 'rgba(40,20,60,.22)'; g.shadowBlur = 16 * px; g.shadowOffsetY = 6 * px;
+  g.fillStyle = big ? 'rgba(255,248,232,.97)' : 'rgba(255,255,255,.95)';
+  roundRect(x, top, bw, bh, size * 0.6); g.fill(); g.shadowColor = 'transparent';
+  g.lineWidth = 4 * px; g.strokeStyle = INK; g.stroke();
+  g.fillStyle = big ? '#4a3420' : INK; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, i) => g.fillText(l, W / 2, top + pad * 0.65 + lh * (i + 0.5)));
+  g.restore();
+}
+function headAt() {   // his face, on screen
+  const f = P.faceAt(new THREE.Vector3()), top = f.clone().add(new THREE.Vector3(0, 0.45, 0));
+  const p = f.clone().project(P.camera), q = top.project(P.camera);
+  if (p.z > 1) return null;
+  return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H, r: Math.abs((q.y - p.y) / 2 * H) };
+}
+// a speech bubble beside his face, with a tail pointing at his mouth
+function speech(text, a) {
+  if (a <= 0) return;
+  const f = headAt(); if (!f) return;
+  const fx = f.x, fy = f.y, headR = Math.max(20 * px, f.r);
+  g.save(); g.globalAlpha = a;
+  const size = Math.round(W * 0.064);
+  g.font = `700 ${size}px Caveat, 'Comic Sans MS', cursive`;
+  const lines = wrap(text, W * 0.62), lh = size * 1.08, pad = size * 0.5;
+  const bw = Math.max(...lines.map(l => g.measureText(l).width)) + pad * 2, bh = lines.length * lh + pad * 1.2;
+  const gap = Math.min(H * 0.16, headR * 1.15 + size * 0.6);
+  let by = fy - gap - bh, below = false;
+  if (by < H * 0.25) { by = Math.min(H * 0.8 - bh, fy + gap); below = true; }
+  by += (1 - a) * 14 * px;
+  const bx = Math.max(W * 0.05, Math.min(W * 0.95 - bw, fx - bw * 0.35));
+  const tipX = Math.max(bx + size, Math.min(bx + bw - size, fx)), tipY = below ? fy + headR * 0.45 : fy - headR * 0.45;
+  const baseY = below ? by : by + bh;
+  g.lineWidth = 4 * px; g.strokeStyle = INK; g.lineJoin = 'round'; g.fillStyle = '#ffffff';
+  g.shadowColor = 'rgba(40,20,60,.22)'; g.shadowBlur = 16 * px; g.shadowOffsetY = 6 * px;
+  g.beginPath(); g.roundRect(bx, by, bw, bh, size * 0.7);
+  g.moveTo(tipX - size * 0.45, baseY); g.lineTo(lerp(tipX, fx, 0.5), lerp(baseY, tipY, 0.55)); g.lineTo(tipX + size * 0.2, baseY);
+  g.fill(); g.shadowColor = 'transparent'; g.stroke();
+  g.fillStyle = '#ffffff'; g.fillRect(tipX - size * 0.42, baseY - (below ? -3 : 6) * px, size * 0.6, 6 * px);
+  g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, i) => g.fillText(l, bx + bw / 2, by + pad * 0.6 + lh * (i + 0.5)));
+  g.restore();
+}
+function zzz(t) {   // little Zs floating up when he sleeps
+  const f = headAt(); if (!f) return;
+  g.save(); g.fillStyle = '#ffffff'; g.strokeStyle = INK; g.lineWidth = 4 * px; g.textAlign = 'center';
+  for (let i = 0; i < 3; i++) {
+    const k = (t * 0.45 + i / 3) % 1, size = Math.round((18 + k * 26) * px * Math.max(0.6, Math.min(2.2, f.r / (60 * px))));
+    g.globalAlpha = Math.sin(k * Math.PI);
+    g.font = `700 ${size}px Fraunces, Georgia, serif`;
+    const x = f.x + f.r * (0.6 + k * 0.9) + Math.sin(k * 6) * 8 * px, y = f.y - f.r * (0.8 + k * 1.6);
+    g.strokeText('z', x, y); g.fillText('z', x, y);
+  }
+  g.restore();
+}
+function drawArt(s, t) {
+  const im = art[s.art]; if (!im) return;
+  const a = fade(t, s.t0 + 0.3, s.t1 - 0.1, 0.8), k = clamp01((t - s.t0) / s.dur);
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = a;
+  g.fillStyle = 'rgba(20,14,40,.55)'; g.fillRect(0, 0, W, H);
+  const side = W * 0.72 * (1 + k * 0.05), ratio = (im.naturalHeight || 1) / (im.naturalWidth || 1);
+  const iw = side, ih = side * ratio, x = (W - iw) / 2, y = H * 0.44 - ih / 2;
+  g.lineWidth = 6 * px; g.strokeStyle = INK;
+  g.fillStyle = '#fffaf0'; roundRect(x - 18 * px, y - 18 * px, iw + 36 * px, ih + 36 * px, 14 * px); g.fill(); g.stroke();
+  g.drawImage(im, x, y, iw, ih);
+  g.restore();
+}
+function overlays(t, act) {
+  const s = shotAt(t);
+  if (act === 'sleep') zzz(t);
+  if (s.tint) {   // dreamy colours for night and dream shots
+    const a = fade(t, s.t0, s.t1, 0.8) * s.tint;
+    const grd = g.createRadialGradient(W / 2, H / 2, W * 0.2, W / 2, H / 2, H * 0.75);
+    grd.addColorStop(0, 'rgba(120,80,200,0)'); grd.addColorStop(1, `rgba(70,40,150,${0.55 * a})`);
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  }
+  if (s.art) drawArt(s, t);
+  for (const c of s.captions || []) {
+    const a0 = s.t0 + (c.at || 0), a1 = c.until ? s.t0 + c.until : s.t1;
+    if (c.style === 'speech') { speech(c.text, fade(t, a0, a1, 0.3)); continue; }
+    caption(c.text, fade(t, a0, a1), c.y === 'top' ? H * 0.17 : c.y === 'middle' ? H * 0.5 : H * 0.7, c.style);
+  }
+  if (s.grow && job.grow && grown > 0) {
+    const label = job.grow.labels[Math.min(grown, job.grow.labels.length) - 1];
+    if (label) caption(label, fade(t, s.t0 + 0.2, s.t1 - 0.2, 0.3), H * 0.17, 'title');
+  }
+  if (job.title) caption(job.title, fade(t, 0.2, 3.4), H * 0.17, 'title');
+  const endA = clamp01((t - (total - job.end_seconds)) / 0.6);
+  if (endA > 0) {
+    g.save(); g.globalAlpha = endA;
+    const grd = g.createLinearGradient(0, 0, 0, H * 0.42);
+    grd.addColorStop(0, 'rgba(32,22,12,.45)'); grd.addColorStop(1, 'rgba(32,22,12,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, W, H * 0.42); g.restore();
+    caption(job.end[0], endA, H * 0.16, 'title');
+    if (job.end[1]) caption(job.end[1], endA, H * 0.255);
+  }
+}
+
+// ------------------------------------------------------------------ one frame
+function draw(t) {
+  const i = shots.indexOf(shotAt(t));
+  if (i !== curShot) { curShot = i; startShot(shots[i]); }
+  const s = shots[i];
+  if (s.grow && job.grow) {   // his things pop up one by one over most of the shot
+    const n = Math.floor(clamp01((t - s.t0 - 0.4) / (s.dur * 0.75)) * items.length + 0.0001);
+    if (n !== grown) { for (const it of items) { const o = job.grow.order[String(it.id)] ?? 0; if (o >= grown && o < n) popAt[it.id] = t; } grown = n; }
+  }
+  P.setWeather(s.weather === 'rain' ? 'rain' : ['snow', 'fog', 'cloudy'].includes(job.state.weather?.kind) ? job.state.weather.kind : '');
+  const { act } = actors(s, t);
+  duckNow(s, t);
+  const focus = direct(s, t);
+  placeItems(s, t);
+  const k = clamp01((t - s.t0) / s.dur);
+  P.setTime(lerp(s.hour[0], s.hour[1] ?? s.hour[0], k) % 24, t, focus);
+  P.render();
+  g.drawImage(P.renderer.domElement, 0, 0, W, H);
+  overlays(t, act);
+}
+window.__drawAt = t => { draw(t); return out; };   // for trying the look out in a normal browser
+window.__peek = () => ({ P, G, items });
+window.clipFrame = () => {
+  draw(frame / job.fps);
+  frame++;
+  return out.toDataURL('image/jpeg', job.quality || 0.9);
+};
+window.clipReady = true;
+</script>
+</body></html>
