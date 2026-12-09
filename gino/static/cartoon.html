@@ -200,7 +200,7 @@ function actors(s, t) {
   const pt = t - G.petAt;
   if (pt >= 0 && pt < 1.4 && act !== 'sleep' && act !== 'swim') { const h = Math.sin(clamp01(pt / 0.6) * Math.PI); o.y -= h * 110 * k; o.face = { ...FACES.bliss }; o.squash = h < 0.05 && pt < 0.7 ? 0.88 : 1.04; }
   // talking (his words in a bubble)
-  for (const c of s.captions || []) if (c.style === 'speech') {
+  for (const c of s.captions || []) if (c.style === 'speech' || (c.his && c.said)) {  // bubbles, and his own captions he says
     const a0 = s.t0 + (c.at || 0), a1 = c.until ? s.t0 + c.until : s.t1 - 0.3;
     // with his voice, his mouth moves exactly while he says it (said: [delay, seconds]); without, for a guessed time
     const [from, to] = c.said ? [a0 + c.said[0], a0 + c.said[0] + c.said[1]] : [a0, Math.min(a1, a0 + 0.25 + String(c.text).length * 0.07)];
