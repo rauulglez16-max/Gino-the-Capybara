@@ -804,8 +804,8 @@ def test_only_dad_can_delete_videos(monkeypatch, tmp_path):
 # ---------------------------------------------------------------- the cartoon look
 
 def test_videos_are_drawn_as_a_cartoon_unless_dad_picks_real(monkeypatch):
-    assert config._clip_style("cartoon") == "cartoon" and config._clip_style("") == "cartoon"
-    assert config._clip_style(" Real ") == "real" and config._clip_style("anything") == "cartoon"
+    assert config._clip_style("cartoon") == "cartoon" and config._clip_style("") == "plush"
+    assert config._clip_style(" Real ") == "real" and config._clip_style("anything") == "plush"
     monkeypatch.setattr(config, "CLIP_STYLE", "cartoon")
     job = clips.plan("day")
     assert job["style"] == "cartoon" and clips.camera_page(job) == "cartoon.html"
@@ -815,6 +815,49 @@ def test_videos_are_drawn_as_a_cartoon_unless_dad_picks_real(monkeypatch):
     assert clips.camera_page({"kind": "day"}) == "clip.html"
     # the lighter look on a small server keeps the cartoon
     assert clips.lighter({"kind": "day", "style": "cartoon", "width": 1080, "height": 1920})["style"] == "cartoon"
+
+
+def test_videos_are_a_cuddly_plush_cartoon_by_default(monkeypatch):
+    """Dad's pick (2026-12-09): a soft 3D kids' cartoon. The flat cartoon and the real 3D stay as choices."""
+    assert config._clip_style(" Plush ") == "plush"
+    monkeypatch.setattr(config, "CLIP_STYLE", "plush")
+    job = clips.plan("day")
+    assert job["style"] == "plush" and clips.camera_page(job) == "plush.html"
+    assert "unsharp" not in clips._video_filter({"detail": "fur", "style": "plush"})[1]
+    assert clips.lighter({**job, "width": 1080, "height": 1920})["style"] == "plush"
+    from gino import polish
+    assert polish._is_cartoon('{"style": "plush"}')  # clean colours, no film effects
+
+
+def test_plush_gino_talks_too(monkeypatch):
+    from gino import voice
+    monkeypatch.setattr(config, "CLIP_STYLE", "plush")
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    monkeypatch.setattr(voice, "ready", lambda: True)
+    assert clips.plan("day")["voice"] is True
+
+
+def test_the_plush_camera_has_the_same_controls_and_its_gino():
+    import json
+    import shutil
+    import subprocess
+    from gino import server
+    page = (server.STATIC / "plush.html").read_text(encoding="utf-8")
+    for need in ("window.setupClip", "window.clipFrame", "window.clipReady = true", "/static/plush/world.js",
+                 "/static/cartoon/draw.js"):
+        assert need in page
+    meta = json.loads((server.STATIC / "plush" / "gino.json").read_text())
+    size = (server.STATIC / "plush" / "gino.bin").stat().st_size
+    for part in ("body", "head"):
+        for key in ("pos", "idx"):
+            start, n = meta[part][key]
+            assert start % 2 == 0 and start + n * 2 <= size  # int16 positions and uint16 triangles, inside the file
+    assert size < 1_000_000  # small enough to load quickly
+    node = shutil.which("node")
+    if node:   # the world is a module: check it parses
+        p = subprocess.run([node, "--check", "--input-type=module"], input=(server.STATIC / "plush" / "world.js").read_text(),
+                           capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
 
 
 def test_cartoon_lines_arent_sharpened():
@@ -880,3 +923,59 @@ def test_his_voice_is_off_when_dad_says_so(monkeypatch):
     monkeypatch.setattr(voice.threading, "Thread", lambda *a, **k: started.append(1))
     voice.fetch_soon()
     assert not started  # and it isn't downloaded either
+
+
+def test_the_first_cartoon_video_fetches_his_voice_before_filming(monkeypatch):
+    """A cartoon video planned before his voice was on the server (the very first one) still talks: the voice is
+    fetched just before filming, and the saved script says his lines are said out loud."""
+    from gino import voice
+    monkeypatch.setattr(clips.config, "CLIP_STYLE", "cartoon")
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    here = []
+    monkeypatch.setattr(voice, "wanted", lambda: True)
+    monkeypatch.setattr(voice, "installed", lambda: True)
+    monkeypatch.setattr(voice, "path", lambda: "/v.onnx" if here else "")
+    monkeypatch.setattr(voice, "fetch", lambda: here.append(1) or True)
+    job = clips.plan("day")
+    assert job["voice"] is False
+    got = clips.with_voice(job)
+    assert here and got["voice"] is True
+    assert clips.with_voice({**job, "style": "real"})["voice"] is False  # only the cartoon talks
+
+
+def test_no_voice_says_why(monkeypatch, tmp_path):
+    from gino import voice
+    monkeypatch.setattr(voice, "folder", lambda: tmp_path)
+    monkeypatch.setattr(voice, "wanted", lambda: True)
+    monkeypatch.setattr(voice, "installed", lambda: False)
+    assert "library" in voice.status()
+    assert voice.fetch() is False  # nothing is downloaded when it couldn't be used anyway
+    monkeypatch.setattr(voice, "installed", lambda: True)
+    assert "next cartoon video" in voice.status()
+    (tmp_path / NAME_ONNX).write_bytes(b"x"); (tmp_path / (NAME_ONNX + ".json")).write_text("{}")
+    assert voice.status() == "ready"
+    monkeypatch.setattr(voice, "wanted", lambda: False)
+    assert voice.status().startswith("off")
+
+
+NAME_ONNX = "en-us-kathleen-low.onnx"
+
+
+def test_a_rushed_line_is_said_quicker_not_dropped():
+    from gino import voice
+    _, parts = voice.mix([("a.wav", 1.0, 2.0, 1.3), ("b.wav", 3.5, 1.0)], 2, 16000)
+    assert f"atempo={voice.TEMPO * 1.3:.4f}" in parts[0] and f"atempo={voice.TEMPO:.4f}" in parts[1]
+    assert "adelay=3500" in parts[1]
+
+
+def test_gino_also_says_the_captions_in_his_own_words(monkeypatch):
+    from gino import voice
+    monkeypatch.setattr(clips.config, "CLIP_STYLE", "cartoon")
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    monkeypatch.setattr(voice, "ready", lambda: True)
+    job = clips.plan("cute")
+    said = [l["say"] for l in voice.lines(job)]
+    assert "Belly up!" in said  # a cute moment, in his own words
+    assert all(l.get("voiced") for l in clips.script(job)["lines"] if l["text"].startswith("Belly up"))
+    night = [l["say"] for l in voice.lines(clips.plan("night"))]
+    assert not any(s.startswith("Gino curls up") for s in night)  # the story lines stay silent
