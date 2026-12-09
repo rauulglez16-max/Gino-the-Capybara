@@ -252,6 +252,17 @@ def _say(text: str, at: float = 0.3, until: float | None = None) -> dict:
     return c
 
 
+HIS_WORDS = {"Snack time 🍉", "Just vibing 🌿"}  # the day video's spare lines, said by Gino himself
+
+
+def _line(text: str, at: float) -> dict:
+    """A caption along the bottom. Marked "his" when it's in Gino's own words, so cartoon Gino says it out loud."""
+    c = {"text": text, "at": at, "y": "bottom"}
+    if text in HIS_WORDS:
+        c["his"] = True
+    return c
+
+
 def _face(dur: float, hour: list, *, frm=None, to=None, say: list | None = None, mood: str = "", pet: bool = False,
           asleep: bool = False, weather=None, **extra) -> dict:
     """A close-up of his face (the camera stays in front of it even if he turns)."""
@@ -525,7 +536,7 @@ def plan(kind: str, now: float | None = None) -> dict:
             ang = (0.35, -0.4, 0.6, -0.7, 0.2)[i % 5]
             shot = {"dur": 2.6, "hour": [h, h + 0.5], "weather": rain, "pose": act, "emotion": mood,
                     "cam": {"around": "gino", "from": [4.8, 1.7, ang], "to": [4.0, 1.4, ang + 0.25]},
-                    "captions": [{"text": cap, "at": 0.2, "y": "bottom"}]}
+                    "captions": [{"text": cap, "at": 0.2, "y": "bottom", "his": True}]}  # his own words
             if cute:  # he turns to the camera and strikes the pose
                 shot["cute"] = cute
             if it:  # he does it at one of his things: he's beside it (or in the pond), and the camera sees both
@@ -566,15 +577,15 @@ def plan(kind: str, now: float | None = None) -> dict:
         extra_lines = lines + ([note] if note else []) + ([_feeling(state)] if _feeling(state) else [])
         say = (extra_lines + ["He decides everything himself", "Snack time 🍉", "Just vibing 🌿"])[:3]
         hello = _opener([6.6, 7.2], "Good morning! ☀️", mood="happy", weather=rain)
-        trot = _follow(3.6, [8, 10.5], _favourite(state), [{"text": say[0], "at": 0.3, "y": "bottom"}],
+        trot = _follow(3.6, [8, 10.5], _favourite(state), [_line(say[0], 0.3)],
                        weather=rain, speed=1.4)
         wide = {"dur": 3.6, "hour": [11, 14], "weather": rain, "speed": 1.6, "pose": "graze",
                 "cam": {"around": "home", "from": [32, 18, -1.1], "to": [27, 14, -0.4]},
-                "captions": [{"text": say[1], "at": 0.3, "y": "bottom"}]}
+                "captions": [_line(say[1], 0.3)]}
         vibe = _react(wide, "This is the life 🌿", mood="content")
         evening = {"dur": 4.2, "hour": [16.5, 19.5], "weather": rain, "speed": 1.4, "pose": "sit",
                    "cam": {"around": "gino", "from": [8, 3.5, -0.6], "to": [6, 2.6, 0.4]},
-                   "captions": [{"text": say[2], "at": 0.3, "y": "bottom"}]}
+                   "captions": [_line(say[2], 0.3)]}
         shots = [hello, trot, wide, vibe, evening, _ending(evening, "Goodnight! 🌙", mood="happy")]
         what = " ".join(s.rstrip(".") + "." for s in lines[:2])
         text = f"A day in Gino's life 🌿 {what} He's an AI capybara who lives his own life, all on his own."
@@ -595,11 +606,32 @@ def plan(kind: str, now: float | None = None) -> dict:
 
 
 def _voiced(style: str) -> bool:
-    """Cartoon Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
-    if style != "cartoon":
+    """Cartoon (and plush) Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
+    if style not in config.DRAWN_STYLES:
         return False
-    voice.fetch_soon()  # not here yet: fetched in the background, for the next video
+    voice.fetch_soon()  # not here yet: fetched in the background (and for sure just before filming: with_voice())
     return voice.ready()
+
+
+def with_voice(job: dict, cid: int | None = None) -> dict:
+    """Just before filming: a cartoon video gets his voice, fetched now if it isn't on the server yet (about a minute,
+    only the first time). So even the first cartoon video talks, and one planned before the voice arrived does too.
+    The saved job and script are updated, so the polish knows his lines are already said out loud."""
+    if job.get("style") not in config.DRAWN_STYLES:
+        return job
+    if voice.wanted() and not voice.path() and voice.installed():
+        if cid is not None:
+            progress[cid] = "fetching Gino's voice (only the first time, about a minute)"
+        voice.fetch()
+    has = voice.ready()
+    if not has:
+        log.warning("Cartoon video without Gino's voice: %s", voice.status())
+    if has != bool(job.get("voice")):
+        job = {**job, "voice": has}
+        if cid is not None:
+            db.x("UPDATE clips SET job=?, script=? WHERE id=?", (json.dumps(job, ensure_ascii=False),
+                 json.dumps(script(job), ensure_ascii=False), cid))
+    return job
 
 
 def _sound_plan(shots: list[dict]) -> list[list]:
@@ -704,8 +736,8 @@ def script(job: dict) -> dict:
         for c in shot.get("captions", []):
             line = {"text": c["text"], "at": round(t + c.get("at", 0), 2),
                     "until": round(t + c.get("until", shot["dur"]), 2)}
-            if c.get("style") == "speech":
-                line["speech"] = True  # said by Gino in a bubble beside his face
+            if c.get("style") == "speech" or c.get("his"):
+                line["speech"] = True  # said by Gino (a bubble beside his face, or a caption in his own words)
                 if job.get("voice"):
                     line["voiced"] = True  # ...and he says it out loud in the video: the polish doesn't read it again
             lines.append(line)
@@ -737,6 +769,10 @@ def _film(cid: int, job: dict) -> str:
         progress.pop(cid, None)
         return "deleted"
     _filming = cid
+    try:
+        job = with_voice(job, cid)
+    except Exception as e:  # noqa: BLE001  (a video without his voice is still a video)
+        log.warning("Couldn't get Gino's voice ready: %s", e)
     started = time.time()  # the time limit counts from here, not from the wait
     stopped: list[str] = []  # why the watcher had to stop it, if it did
     done = threading.Event()
@@ -1020,15 +1056,15 @@ def _video_filter(job: dict) -> list[str]:
     """The browser's frames are JPEGs (full-range BT.601 colours): turn them into the standard video colours phones
     expect, so his meadow isn't washed out or too dark on TikTok. The HD look also sharpens the stretched 3D a touch."""
     vf = "scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709:flags=lanczos"
-    if job.get("detail") in ("fur", "high") and job.get("style") != "cartoon":  # crisp cartoon lines need no sharpening
+    if job.get("detail") in ("fur", "high") and job.get("style") not in config.DRAWN_STYLES:  # cartoons need no sharpening
         vf += ",unsharp=5:5:0.45:5:5:0"
     return ["-vf", vf + ",format=yuv420p"]
 
 
 def camera_page(job: dict) -> str:
-    """The page that films it: the 2D cartoon (cartoon.html) or his 3D world (clip.html). Jobs saved before the
-    cartoon look (no "style") are filmed in 3D, as they were planned."""
-    return "cartoon.html" if job.get("style") == "cartoon" else "clip.html"
+    """The page that films it: the plush 3D cartoon (plush.html), the 2D cartoon (cartoon.html) or his 3D world
+    (clip.html). Jobs saved before the cartoon looks (no "style") are filmed in 3D, as they were planned."""
+    return {"plush": "plush.html", "cartoon": "cartoon.html"}.get(job.get("style") or "", "clip.html")
 
 
 def _render(job: dict, out: str) -> None:
@@ -1038,6 +1074,8 @@ def _render(job: dict, out: str) -> None:
     total = sum(s["dur"] for s in job["shots"])
     audio_in, audio_filter = _audio_args(job["sounds"], total)
     tmp = tempfile.TemporaryDirectory(prefix="gino-voice-")
+    if job.get("voice") and not voice.path():
+        print("clip: no voice this time (his voice isn't on this server)", file=sys.stderr)
     if job.get("voice") and voice.path():  # his voice: each bubble said out loud, over his meadow sounds
         try:
             said = voice.speak(job, tmp.name)
@@ -1106,7 +1144,8 @@ if __name__ == "__main__":
         target = sys.argv[3] if len(sys.argv) > 3 else f"gino-clip-test-{kind}.mp4"
         if not available():
             sys.exit("No clip: the video camera isn't set up (gino clips on).")
-        job = plan(kind)
+        job = with_voice(plan(kind))
+        print(f"His voice: {voice.status()}")
         t0 = time.time()
         p = subprocess.run([sys.executable, "-m", "gino.clips", "render", os.path.abspath(target)],
                            input=json.dumps(job).encode(), cwd=str(config.ROOT))
