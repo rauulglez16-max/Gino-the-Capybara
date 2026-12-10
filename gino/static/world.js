@@ -47,11 +47,11 @@ export function groundY(x, z) {
 }
 
 const SEASON = {
-  spring: { grass: [0.29, 0.58, 0.37], blade: ['#5fae4a', '#79c25c'], flowers: 520, leaves: null },
-  summer: { grass: [0.285, 0.58, 0.34], blade: ['#4f9a3f', '#63ad4c'], flowers: 320, leaves: null },
-  autumn: { grass: [0.21, 0.5, 0.35], blade: ['#8f9a3f', '#b0933d', '#6f9440'], flowers: 90, leaves: ['#e08a2e', '#d4552f', '#e6b93a'] },
-  winter: { grass: [0.58, 0.14, 0.78], blade: ['#d9cfa8', '#c9c39c'], flowers: 0, leaves: null },
-  sakura: { grass: [0.29, 0.58, 0.37], blade: ['#5fae4a', '#79c25c'], flowers: 420, leaves: ['#ffc8da'] },   // cherry blossom time: pink trees, drifting petals
+  spring: { grass: [0.29, 0.58, 0.37], flowers: 520, leaves: null },
+  summer: { grass: [0.285, 0.58, 0.34], flowers: 320, leaves: null },
+  autumn: { grass: [0.21, 0.5, 0.35], flowers: 90, leaves: ['#e08a2e', '#d4552f', '#e6b93a'] },
+  winter: { grass: [0.58, 0.14, 0.78], flowers: 0, leaves: null },
+  sakura: { grass: [0.29, 0.58, 0.37], flowers: 420, leaves: ['#ffc8da'] },   // cherry blossom time: pink trees, drifting petals
 };
 const EMOJI = { happy: '😊', joyful: '😄', excited: '🤩', content: '😌', proud: '😎', peaceful: '😌', loved: '🥰', playful: '😜', curious: '🤔', grateful: '🙏',
   inspired: '✨', calm: '😌', cozy: '☺️', sad: '😢', lonely: '🥺', bored: '😑', angry: '😠', anxious: '😰', frustrated: '😤', scared: '😨', grumpy: '😒',
@@ -188,30 +188,8 @@ export function createWorld(container, tooltip, opts = {}) {
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 })); m.position.set(Math.cos(a) * d, h / 2 - 3, Math.sin(a) * d); scene.add(m);
   }
 
-  // grass, wildflowers, forest. His home (the 16 x 10 grid and a little around it) is short, trodden lawn; the tall
-  // meadow grass grows around it, wildest where he never goes.
-  const yardD = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - GW + 1), Math.max(0, Math.abs(z) - GH + 0.5));
-  const yardK = (x, z) => 1 - smooth(0.5, 4.5, yardD(x, z));
-  let grassShare = 1;
-  const N = Math.round((small ? 22000 : 72000) * (env.season === 'winter' ? 0.25 : 1));
-  const bladeGeo = new THREE.PlaneGeometry(0.11, 0.62, 1, 4); bladeGeo.translate(0, 0.31, 0);
-  { const p = bladeGeo.attributes.position, nrm = bladeGeo.attributes.normal, bc = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) { const t = p.getY(i) / 0.62; p.setX(i, p.getX(i) * (1 - t * 0.88)); p.setZ(i, t * t * 0.2); nrm.setXYZ(i, 0, 1, 0.25 - t * 0.2); const k = 0.5 + t * 0.62; bc.set([k, k, k], i * 3); }
-    bladeGeo.setAttribute('color', new THREE.BufferAttribute(bc, 3)); }
-  const grass = new THREE.InstancedMesh(bladeGeo, windy(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, vertexColors: true, side: THREE.DoubleSide, envMapIntensity: 0.5 }), 'sway', 0.3), N);
-  grass.receiveShadow = true; grass.frustumCulled = false;
-  const blades = new Float32Array(N * 5), bladeCol = new Float32Array(N * 3), tint = new THREE.Color(); let nb = 0;
-  for (let i = 0; i < N * 4 && nb < N; i++) {
-    const near = i % 5 !== 0, x = (r0() - 0.5) * (near ? 84 : 170), z = (r0() - 0.5) * (near ? 68 : 170), y = groundY(x, z);
-    if (lakeK(x, z) > 0.04 || y > 9 || onPlot(x, z)) continue;
-    const yk = yardK(x, z), clump = 0.55 + 0.45 * Math.sin(x * 0.9 + Math.sin(z * 0.7) * 2) * Math.sin(z * 0.8);   // tufts and thinner patches
-    if (r0() > (0.35 + clump * 0.65) * (1 - yk * 0.35)) continue;
-    const wild = smooth(1, 12, yardD(x, z));                                  // taller the further from home
-    const h = (0.55 + r0() * 0.8) * (0.8 + clump * 0.5) * THREE.MathUtils.lerp(1.05 + wild * 0.3, 0.36 + r0() * 0.16, yk);
-    blades.set([x, y, z, r0() * 6.28, h], nb * 5);
-    groundColor(x, z, y, c).lerp(tint.set(S.blade[Math.floor(r0() * S.blade.length)]), 0.35 - yk * 0.12).multiplyScalar(0.98 + r0() * 0.2); bladeCol.set([c.r, c.g, c.b], nb * 3); nb++;
-  }
-  scene.add(grass);
+  // wildflowers and forest. The ground itself is a smooth lawn (plain snow in winter): no little grass blades, which
+  // cluttered the view and cost a lot to draw.
 
   // his trails: worn earth between the things he built (the shortest network joining them all) and a trodden patch
   // around each one, drawn on a thin layer that lies on the ground of his home
@@ -232,10 +210,6 @@ export function createWorld(container, tooltip, opts = {}) {
     }
     return segs;
   }
-  function segDist(x, z, [ax, az, bx, bz]) {
-    const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    return Math.hypot(x - ax - dx * t, z - az - dz * t);
-  }
   function drawTrails(spots) {
     const x = worn.getContext('2d'), u = v => v * TPX, px = v => (v - T0[0]) * TPX, pz = v => (v - T0[1]) * TPX;
     const dirt = env.season === 'winter' ? '232,236,240' : env.season === 'autumn' ? '138,112,74' : '146,120,80';
@@ -252,20 +226,9 @@ export function createWorld(container, tooltip, opts = {}) {
     }
     wornTex.needsUpdate = true;
   }
-  function layGrass(clear) {   // skip blades where Gino has put something or walks all the time
+  let pathSig = '';
+  function layGrass(clear) {   // wear paths between the things Gino has put down
     trailSegs = clear.length > 1 ? joinUp(clear) : []; drawTrails(clear);
-    let k = 0;
-    for (let i = 0; i < nb; i++) {
-      const x = blades[i * 5], z = blades[i * 5 + 2]; let ok = true, sc = blades[i * 5 + 4];
-      for (const [cx, cz, cr] of clear) { const d = Math.hypot(x - cx, z - cz); if (d < cr) { ok = false; break; } if (d < cr + 1.2) sc *= 0.55 + 0.45 * (d - cr) / 1.2; }
-      if (!ok) continue;
-      let td = 9; for (const s of trailSegs) td = Math.min(td, segDist(x, z, s));
-      if (td < 0.45) continue;
-      if (td < 1.3) sc *= 0.5 + 0.5 * (td - 0.45) / 0.85;
-      dummy.position.set(x, blades[i * 5 + 1] - 0.02, z); dummy.rotation.set(0, blades[i * 5 + 3], 0); dummy.scale.set(sc, sc, sc); dummy.updateMatrix();
-      grass.setMatrixAt(k, dummy.matrix); grass.setColorAt(k, c.fromArray(bladeCol, i * 3)); k++;
-    }
-    grass.count = Math.round(k * grassShare); grass.userData.full = k; grass.instanceMatrix.needsUpdate = true; if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
   }
   if (S.flowers) {
     const fl = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 6).scale(1, 0.7, 1).translate(0, 0.5, 0), windy(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), 'sway', 0.3), S.flowers);
@@ -539,7 +502,7 @@ export function createWorld(container, tooltip, opts = {}) {
   function regrass() {   // re-trample the grass round his things (waits until nothing is being carried)
     if (carry || carries.length) return;
     const gsig = state.habitat.map(i => [i.id, i.x, i.y, i.kind, i.size].join()).join(';') + (board ? ';board' : '');
-    if (gsig !== grass.userData.sig) { grass.userData.sig = gsig; layGrass([...[...itemObjs.values()].map(o => [o.position.x, o.position.z, (CLEAR[o.userData.kind] || 0.65) * (o.userData.grow || o.scale.x || 1)]), ...(board ? [[BOARD_AT.x, BOARD_AT.z + 1.6, 0.6]] : [])]); }
+    if (gsig !== pathSig) { pathSig = gsig; layGrass([...[...itemObjs.values()].map(o => [o.position.x, o.position.z, (CLEAR[o.userData.kind] || 0.65) * (o.userData.grow || o.scale.x || 1)]), ...(board ? [[BOARD_AT.x, BOARD_AT.z + 1.6, 0.6]] : [])]); }
   }
   function queueCarry(o, x, z) {
     const to = new THREE.Vector3(x, groundY(x, z), z), had = carry?.o === o ? carry : carries.find(c => c.o === o);
@@ -724,7 +687,7 @@ export function createWorld(container, tooltip, opts = {}) {
   function setQuality(q) {
     quality = q; const hi = q === 'high';
     furLayers();
-    if (gtao) gtao.enabled = hi; renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 2 : 1)); grassShare = hi ? 1 : 0.45; grass.count = Math.round((grass.userData.full || 0) * grassShare);
+    if (gtao) gtao.enabled = hi; renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 2 : 1));
     const sm = hi ? (opts.film ? 2048 : 4096) : 1024; sun.shadow.mapSize.set(sm, sm); sun.shadow.map?.dispose(); sun.shadow.map = null; resize(); opts.onQuality?.(q);
   }
   renderer.setAnimationLoop(() => {
