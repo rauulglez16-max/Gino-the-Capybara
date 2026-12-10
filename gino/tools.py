@@ -2,7 +2,7 @@
 import re
 import time
 
-from . import (artstyle, capsules, clips, comic, config, db, dreams, duck, inside, inventions, mastery, museum, news,
+from . import (advent, artstyle, capsules, clips, comic, config, db, dreams, duck, inside, inventions, mastery, museum, news,
                public, shop, social, telegram, vitals, whatsapp)
 
 GRID_W, GRID_H = 16, 10
@@ -191,8 +191,10 @@ SOCIAL_TOOL = _t(
     "mention your dad, your chats, keys or passwords. A few posts a day at most; quality over quantity. "
     "If your camera works you can add a real photo of your 3D world as it is right now: a 'selfie' of you, or a "
     "'wide' shot of your home. Do what you're writing about first (walk to the pond, build the thing), then post, "
-    "so the photo matches. Not every post needs one.",
-    {"text": {**S, "description": "The post, max 300 characters"},
+    "so the photo matches. Not every post needs one. End with one or two #tags that fit (like #capybara, "
+    "#AIart, #dreams, #astronomy) so people who like those things can find you; if you don't add any, #capybara "
+    "and a fitting one are added for you. Never more than three.",
+    {"text": {**S, "description": "The post, max 300 characters, ending with one or two #tags"},
      "photo": {"type": "string", "enum": ["none", "selfie", "wide"],
                "description": "Add a photo taken right now: selfie (close-up of you) or wide (your whole home)"},
      "photo_description": {**S, "description": "Describe the photo for people who can't see it (alt text)"}},
@@ -228,6 +230,14 @@ SHOP_TOOLS = [
     _t("shop_unlist", "Take something out of your shop.", {"item_id": I}, ["item_id"]),
 ]
 
+ADVENT_TOOL = _t(
+    "advent_add", "Your advent tradition (1 to 25 December): add today's one Christmas thing to the little row by "
+    "your Christmas tree. One a day; visitors watching your meadow see the row grow until Christmas. You can add a "
+    "short note about why you chose it (visitors can read it, so the public privacy rules apply).",
+    {"kind": {"type": "string", "enum": list(advent.KINDS)},
+     "note": {**S, "description": "Optional, up to 120 characters: why this one today"}},
+    ["kind"])
+
 DUCK_TOOLS = [
     _t("talk_to_duck", "Say something to your duck friend: a question, a joke, an invitation to swim, how you feel. "
        "He's a duck, so keep it short and simple. He answers in a minute or two (you'll hear it next turn). Visitors "
@@ -247,7 +257,7 @@ SERVER_TOOLS = [
 def all_tools() -> list[dict]:
     return ([t for t in TOOLS if t["name"] != "ponder_news" or news.enabled()]
             + ([SOCIAL_TOOL] if social.configured() else []) + ([CLIP_TOOL] if clips.available() else [])
-            + (SHOP_TOOLS if shop.configured() else [])
+            + (SHOP_TOOLS if shop.configured() else []) + ([ADVENT_TOOL] if advent.active() else [])
             + ([t for t in DUCK_TOOLS if t["name"] != "name_duck" or not duck.name()] if duck.enabled() else [])
             + (SERVER_TOOLS if config.WEB_ACCESS else []))
 
@@ -476,6 +486,11 @@ def run(name: str, a: dict, body: dict) -> str:
         return r
     if name == "public_unpublish":
         return public.unpublish(str(a.get("kind", "page")), str(a.get("slug", "")))
+    if name == "advent_add":
+        r = advent.add(a.get("kind", ""), a.get("note", ""))
+        if r.startswith("You added"):
+            body["fun"] = vitals.clamp(body["fun"] + 4)
+        return r
     if name == "social_post":
         shot = a.get("photo") if a.get("photo") in ("selfie", "wide") else ""
         r = social.post(a.get("text", ""), shot, a.get("photo_description", ""))

@@ -7,7 +7,7 @@ import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import (artstyle, budget, buildings, capsules, clips, comic, config, continuity, db, dreams, duck, inside, inventions,
+from . import (advent, artstyle, budget, buildings, capsules, clips, comic, config, continuity, db, dreams, duck, inside, inventions,
                keepsakes, mastery, museum, news, public, shop, social, tools, vitals)
 
 log = logging.getLogger("gino.brain")
@@ -191,6 +191,8 @@ def context(body: dict, turn: bool = False) -> str:
         lines.append(comic.context_lines(now))
     if duck.enabled():
         lines.append(duck.context_lines())
+    if advent.active(now):
+        lines.append(advent.context_lines(now))
     if news.enabled():
         lines.append(news.context_lines(now))
     lines.append(public.context_lines())
@@ -495,6 +497,8 @@ def fake_turn(body: dict, fresh_dream: int | None = None) -> None:
     if not body["pantry"] or sum(body["pantry"].values()) < 3:
         _do(body, "forage")
     _fake_life(body)
+    if advent.active() and not advent.today() and random.random() < 0.6:
+        _do(body, "advent_add", kind=random.choice(list(advent.KINDS)), note="It looked lonely without a friend.")
     for w in mastery.load()["waiting"][:1]:  # the practice brain's picks after mastering something
         _do(body, "suggest_next_skills", mastered=w["name"], skills=[
             {"skill": f"Teaching myself a new trick with {w['name']}", "why": "I want to go further."},
