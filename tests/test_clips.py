@@ -804,8 +804,8 @@ def test_only_dad_can_delete_videos(monkeypatch, tmp_path):
 # ---------------------------------------------------------------- the cartoon look
 
 def test_videos_are_drawn_as_a_cartoon_unless_dad_picks_real(monkeypatch):
-    assert config._clip_style("cartoon") == "cartoon" and config._clip_style("") == "plush"
-    assert config._clip_style(" Real ") == "real" and config._clip_style("anything") == "plush"
+    assert config._clip_style("cartoon") == "cartoon" and config._clip_style("") == "glossy"
+    assert config._clip_style(" Real ") == "real" and config._clip_style("anything") == "glossy"
     monkeypatch.setattr(config, "CLIP_STYLE", "cartoon")
     job = clips.plan("day")
     assert job["style"] == "cartoon" and clips.camera_page(job) == "cartoon.html"
@@ -817,8 +817,8 @@ def test_videos_are_drawn_as_a_cartoon_unless_dad_picks_real(monkeypatch):
     assert clips.lighter({"kind": "day", "style": "cartoon", "width": 1080, "height": 1920})["style"] == "cartoon"
 
 
-def test_videos_are_a_cuddly_plush_cartoon_by_default(monkeypatch):
-    """Dad's pick (2026-12-09): a soft 3D kids' cartoon. The flat cartoon and the real 3D stay as choices."""
+def test_the_plush_cartoon_stays_a_choice(monkeypatch):
+    """Dad's pick of 2026-12-09: a soft 3D kids' cartoon. Still there with `gino clips style plush`."""
     assert config._clip_style(" Plush ") == "plush"
     monkeypatch.setattr(config, "CLIP_STYLE", "plush")
     job = clips.plan("day")
@@ -856,6 +856,55 @@ def test_the_plush_camera_has_the_same_controls_and_its_gino():
     node = shutil.which("node")
     if node:   # the world is a module: check it parses
         p = subprocess.run([node, "--check", "--input-type=module"], input=(server.STATIC / "plush" / "world.js").read_text(),
+                           capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+
+
+def test_videos_are_a_glossy_kids_show_by_default(monkeypatch):
+    """Dad's pick (2026-12-16): a shiny 3D kids' show with a happy tune. The other looks stay as choices."""
+    assert config._clip_style(" Glossy ") == "glossy" and config.CLIP_STYLES[0] == "glossy"
+    monkeypatch.setattr(config, "CLIP_STYLE", "glossy")
+    from gino import voice
+    monkeypatch.setattr(voice, "fetch_soon", lambda: None)
+    monkeypatch.setattr(voice, "ready", lambda: True)
+    job = clips.plan("day")
+    assert job["style"] == "glossy" and clips.camera_page(job) == "glossy.html" and job["voice"] is True
+    assert "unsharp" not in clips._video_filter({"detail": "fur", "style": "glossy"})[1]
+    assert clips.lighter({**job, "width": 1080, "height": 1920})["style"] == "glossy"
+    from gino import polish
+    assert polish._is_cartoon('{"style": "glossy"}')
+
+
+def test_the_kids_tune_plays_in_daytime_glossy_videos():
+    day, night = [["day", 0, 12], ["night", 12, 15]], [["day", 0, 4], ["night", 4, 15]]
+    assert clips._tune("glossy", day) and not clips._tune("glossy", night) and not clips._tune("plush", day)
+    assert (clips.SOUNDS / "kids.mp3").exists()
+    args, graph = clips._audio_args(day, 15, tune=True)
+    assert args.count("-i") == 3 and str(clips.SOUNDS / "kids.mp3") in args and "[2:a]atrim" in graph
+    assert graph.endswith("[aout]") and graph.count("[aout]") == 1  # the voice is mixed in after it, as before
+    assert "kids.mp3" not in " ".join(clips._audio_args(day, 15)[0])
+
+
+def test_the_glossy_camera_has_the_same_controls_and_its_gino():
+    import json
+    import shutil
+    import subprocess
+    from gino import server
+    page = (server.STATIC / "glossy.html").read_text(encoding="utf-8")
+    for need in ("window.setupClip", "window.clipFrame", "window.clipReady = true", "/static/glossy/world.js",
+                 "/static/cartoon/draw.js", "/static/glossy/fredoka.ttf"):
+        assert need in page
+    meta = json.loads((server.STATIC / "glossy" / "gino.json").read_text())
+    size = (server.STATIC / "glossy" / "gino.bin").stat().st_size
+    for part in ("body", "head", "arm", "leg", "nose"):
+        for key, width in (("pos", 2), ("idx", 4), ("nrm", 1)):
+            start, n = meta[part][key]
+            assert start % 4 == 0 and start + n * width <= size  # aligned and inside the file
+        assert meta[part]["pos"][1] == meta[part]["nrm"][1]  # one normal per point
+    assert size < 2_000_000  # small enough to load quickly
+    node = shutil.which("node")
+    if node:   # the world is a module: check it parses
+        p = subprocess.run([node, "--check", "--input-type=module"], input=(server.STATIC / "glossy" / "world.js").read_text(),
                            capture_output=True, text=True)
         assert p.returncode == 0, p.stderr
 
