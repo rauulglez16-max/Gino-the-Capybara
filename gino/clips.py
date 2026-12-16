@@ -597,16 +597,24 @@ def plan(kind: str, now: float | None = None) -> dict:
     caption = " ".join(caption.split())
     if public.check(caption):  # belt and braces: if anything slipped through, fall back to plain words
         caption = f"{KIND_NAMES[kind]} 🌿 Gino is an AI capybara who lives his own life. {HASHTAGS}"
+    sounds = _sound_plan(shots)
     return {"kind": kind, "title": title, "caption": caption[:2000], "source": source,
             "fps": config.CLIP_FPS, "width": config.CLIP_SIZE[0], "height": config.CLIP_SIZE[1],
             "state": state, "shots": shots, "end": _end(), "end_seconds": END_SECONDS, "quality": LOOK["jpeg"],
             "render_scale": config.CLIP_RENDER_SCALE, "detail": LOOK["detail"], "film": LOOK["film"],
-            "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": _sound_plan(shots), "style": config.CLIP_STYLE,
-            "voice": _voiced(config.CLIP_STYLE), **extra}
+            "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": sounds, "style": config.CLIP_STYLE,
+            "voice": _voiced(config.CLIP_STYLE), "tune": _tune(config.CLIP_STYLE, sounds), **extra}
+
+
+def _tune(style: str, sounds: list[list]) -> bool:
+    """The glossy kids'-show look has a happy little tune (sounds/kids.mp3) under his meadow sounds, in daytime videos.
+    Night, sleepy and rainy videos keep their quiet sounds."""
+    day = sum(b - a for tr, a, b in sounds if tr == "day")
+    return style == "glossy" and day >= 0.5 * sum(b - a for _tr, a, b in sounds)
 
 
 def _voiced(style: str) -> bool:
-    """Cartoon (and plush) Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
+    """Cartoon (glossy, plush and 2D) Gino says his speech bubbles out loud (voice.py), once his voice is on this server."""
     if style not in config.DRAWN_STYLES:
         return False
     voice.fetch_soon()  # not here yet: fetched in the background (and for sure just before filming: with_voice())
@@ -1034,7 +1042,8 @@ def context_lines() -> str:
 
 # ---------------------------------------------------------------- the browser side (separate process)
 
-def _audio_args(sounds: list[list], total: float) -> tuple[list[str], str]:
+def _audio_args(sounds: list[list], total: float, tune: bool = False) -> tuple[list[str], str]:
+    """ffmpeg inputs and filter for his meadow sounds (and, for the glossy look, the kids' tune quietly on top)."""
     tracks = sorted({s[0] for s in sounds})
     args = []
     for tr in tracks:
@@ -1048,6 +1057,12 @@ def _audio_args(sounds: list[list], total: float) -> tuple[list[str], str]:
     for i in range(1, len(sounds)):
         parts.append(f"[{last}][s{i}]acrossfade=d={fadeover}:c1=tri:c2=tri[x{i}]")
         last = f"x{i}"
+    if tune:
+        args += ["-stream_loop", "-1", "-i", str(SOUNDS / "kids.mp3")]
+        parts.append(f"[{1 + len(tracks)}:a]atrim=end={total:.3f},asetpts=PTS-STARTPTS,aresample=48000,volume=0.3[tune]")
+        parts.append(f"[{last}]aresample=48000,volume=0.6[meadow]")
+        parts.append("[meadow][tune]amix=inputs=2:normalize=0:duration=first[mixed]")
+        last = "mixed"
     parts.append(f"[{last}]afade=t=in:d=0.6,afade=t=out:st={max(0, total - 1.8):.3f}:d=1.8,volume=0.9[aout]")
     return args, ";".join(parts)
 
@@ -1062,9 +1077,10 @@ def _video_filter(job: dict) -> list[str]:
 
 
 def camera_page(job: dict) -> str:
-    """The page that films it: the plush 3D cartoon (plush.html), the 2D cartoon (cartoon.html) or his 3D world
-    (clip.html). Jobs saved before the cartoon looks (no "style") are filmed in 3D, as they were planned."""
-    return {"plush": "plush.html", "cartoon": "cartoon.html"}.get(job.get("style") or "", "clip.html")
+    """The page that films it: the glossy 3D kids' show (glossy.html), the plush 3D cartoon (plush.html), the 2D cartoon
+    (cartoon.html) or his 3D world (clip.html). Jobs saved before the cartoon looks (no "style") are filmed in 3D, as
+    they were planned."""
+    return {"glossy": "glossy.html", "plush": "plush.html", "cartoon": "cartoon.html"}.get(job.get("style") or "", "clip.html")
 
 
 def _render(job: dict, out: str) -> None:
@@ -1072,7 +1088,8 @@ def _render(job: dict, out: str) -> None:
     url = f"http://127.0.0.1:{config.PORT}/static/{camera_page(job)}"
     args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--no-sandbox"]
     total = sum(s["dur"] for s in job["shots"])
-    audio_in, audio_filter = _audio_args(job["sounds"], total)
+    tune = bool(job.get("tune")) and (SOUNDS / "kids.mp3").exists()
+    audio_in, audio_filter = _audio_args(job["sounds"], total, tune)
     tmp = tempfile.TemporaryDirectory(prefix="gino-voice-")
     if job.get("voice") and not voice.path():
         print("clip: no voice this time (his voice isn't on this server)", file=sys.stderr)
@@ -1083,7 +1100,7 @@ def _render(job: dict, out: str) -> None:
             print(f"clip: no voice this time ({e})", file=sys.stderr)
             said = []
         if said:
-            v_in, v_parts = voice.mix(said, 1 + len({x[0] for x in job["sounds"]}), voice.rate())
+            v_in, v_parts = voice.mix(said, 1 + len({x[0] for x in job["sounds"]}) + tune, voice.rate())
             audio_in += v_in
             labels = "".join(f"[gv{i}]" for i in range(len(said)))
             audio_filter = (audio_filter.replace("[aout]", "[bed]") + ";" + ";".join(v_parts) +

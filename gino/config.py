@@ -130,19 +130,20 @@ def _clip_look(wanted: str, memory_gb: float, cpus: int) -> str:
     return "hd" if memory_gb >= 1.8 and cpus >= 2 else "basic"
 
 
-# how his videos are drawn: "plush" (a soft 3D kids' cartoon: a cuddly felt Gino in a toy-like meadow, the default,
-# dad's pick 2026-12-09), "cartoon" (a flat 2D TV cartoon, much quicker to film) or "real" (his 3D world, as on
-# /live). `gino clips style plush|cartoon|real`
-CLIP_STYLES = ("plush", "cartoon", "real")
-DRAWN_STYLES = ("plush", "cartoon")  # the cartoon looks: Gino talks in them (voice.py) and they skip the film effects
+# how his videos are drawn: "glossy" (a shiny 3D kids' show: an upright, big-eyed Gino who waves and dances in a bright
+# toy-like meadow, with a happy tune; the default, dad's pick 2026-12-16), "plush" (a soft 3D cartoon: a cuddly felt
+# Gino, dad's pick 2026-12-09), "cartoon" (a flat 2D TV cartoon, much quicker to film) or "real" (his 3D world, as on
+# /live). `gino clips style glossy|plush|cartoon|real`
+CLIP_STYLES = ("glossy", "plush", "cartoon", "real")
+DRAWN_STYLES = ("glossy", "plush", "cartoon")  # the cartoon looks: Gino talks in them (voice.py), no film effects
 
 
 def _clip_style(wanted: str) -> str:
     w = wanted.strip().lower()
-    return w if w in CLIP_STYLES else "plush"
+    return w if w in CLIP_STYLES else "glossy"
 
 
-CLIP_STYLE = _clip_style(os.environ.get("GINO_CLIP_STYLE", "plush"))
+CLIP_STYLE = _clip_style(os.environ.get("GINO_CLIP_STYLE", "glossy"))
 # cartoon Gino says his speech bubbles out loud (gino/voice.py); `gino clips voice off` turns it off
 CLIP_VOICE = os.environ.get("GINO_CLIP_VOICE", "1").strip().lower() not in ("0", "off", "no", "false")
 CLIP_LOOK = _clip_look(os.environ.get("GINO_CLIP_LOOK", "auto").strip().lower(), _memory_gb(), os.cpu_count() or 1)
