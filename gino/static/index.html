@@ -172,6 +172,21 @@ dialog::backdrop{background:rgba(40,28,16,.45)}
 .row select{border:2px solid var(--edge);border-radius:999px;padding:5px 10px;background:var(--paper)}
 #panel button:not(.x){border:2px solid var(--edge);border-radius:999px;padding:5px 13px;background:var(--accent);color:#fff;font-weight:700}
 #panel button.ghost{background:var(--card);color:var(--ink)}
+/* Christmas (christmas.py): presents under his tree, your present for him and the one he made you */
+.xmas h3{margin:14px 0 6px;font:700 16px Georgia,serif}.xmas h3:first-child{margin-top:0}
+.xmas .count{font:700 20px Georgia,serif;color:var(--accent);margin:0 0 4px}
+.xps{display:flex;flex-wrap:wrap;gap:14px}
+.xp{width:132px;text-align:center;font-size:13px}.xp b{display:block;margin-top:6px}.xp small{display:block;color:var(--muted)}.xp q{display:block;font:italic 12.5px/1.35 Georgia,serif;margin-top:4px}
+.xbox{display:grid;place-items:center;width:86px;height:86px;margin:0 auto;border:2px solid var(--edge);border-radius:10px;box-shadow:3px 3px 0 var(--drop);font-size:44px;
+  background:linear-gradient(90deg,transparent 42%,var(--r) 42% 58%,transparent 58%),linear-gradient(0deg,transparent 42%,var(--r) 42% 58%,transparent 58%),var(--p)}
+.xp.open .xbox{background:var(--paper)}
+.xbox.wiggle{animation:wiggle 2.6s ease-in-out infinite}
+@keyframes wiggle{0%,80%,100%{transform:rotate(0)}84%{transform:rotate(-7deg)}88%{transform:rotate(6deg)}92%{transform:rotate(-4deg)}96%{transform:rotate(2deg)}}
+.xform{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.xform input{border:2px solid var(--edge);border-radius:10px;padding:5px 9px;background:var(--paper)}
+.xform #xWhat{flex:1;min-width:180px}.xform #xEmoji{width:56px;text-align:center}
+.xmine img{width:min(100%,340px);display:block;background:#fff;border-radius:10px;border:2px solid var(--edge);margin:6px 0}
+.xmine blockquote{margin:6px 0;padding:10px 14px;border-left:4px solid var(--accent);background:var(--note);border-radius:0 8px 8px 0;font:italic 15px/1.5 Georgia,serif;white-space:pre-wrap}
+@media (prefers-reduced-motion:reduce){.xbox.wiggle{animation:none}}
 #recapFull h4{margin:12px 0 2px;font:700 12px system-ui;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 #recapFull .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 22px}
 #recapFull ul{margin:0;padding-left:18px}
@@ -442,7 +457,7 @@ $('#giftBtn').onclick = async () => { await api('/api/gift', {method: 'POST', bo
 
 // Gino's book: each part of his life is a round button at the bottom; it opens on top of the world
 const TABS = [['events','Activity','📜','#f2dcb3'],['videos','Videos','🎬','#f6c7a8'],['journal','Diary','📔','#f3e1a0'],['creations','Creations','🎨','#c8e3f2'],['art','Art periods','🖌️','#e5d0f2'],
-  ['dreams','Dreams','🌙','#cdd3f5'],['keepsakes','Keepsakes','🎁','#f7cfd8'],['goals','Goals','🎯','#d4ecc0'],['memories','Memories','🧠','#f2dcb3'],['about','About Gino','🐾','#ead8c2']];
+  ['christmas','Christmas','🎄','#cfe8c4'],['dreams','Dreams','🌙','#cdd3f5'],['keepsakes','Keepsakes','🎁','#f7cfd8'],['goals','Goals','🎯','#d4ecc0'],['memories','Memories','🧠','#f2dcb3'],['about','About Gino','🐾','#ead8c2']];
 let tab = 'events';
 const dockBtn = (k, label, emoji, c, cls = '') => `<button data-k="${k}" class="${cls}"><span class="badge" style="--c:${c}">${emoji}</span>${label}${k === 'chat' ? '<i class="dot" id="chatDot"></i>' : ''}</button>`;
 $('#dockRow').insertAdjacentHTML('beforeend',
@@ -463,6 +478,10 @@ if (window.ResizeObserver) new ResizeObserver(dockEdges).observe(dockRow);
 dockEdges();
 function dockShow(b) { if (!b || dockRow.scrollWidth <= dockRow.clientWidth) return; const r = b.getBoundingClientRect(), R = dockRow.getBoundingClientRect(); if (r.left < R.left + 40 || r.right > R.right - 40) dockRow.scrollLeft += (r.left + r.width / 2) - (R.left + R.width / 2); }
 $('#tabs').innerHTML = TABS.map(([k, l, e]) => `<button data-k="${k}" role="tab">${e} ${l}</button>`).join('');
+// the Christmas page only shows from mid-December to early January
+const xmasShow = on => document.querySelectorAll('[data-k="christmas"]').forEach(b => { b.hidden = !on; });
+xmasShow(false);
+api('/api/christmas').then(x => { xmasShow(!!x.season); dockEdges(); }).catch(() => {});
 $('#tabs').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) { tab = k; renderTab(); } };
 const bookOpen = () => $('#book').classList.contains('open');
 function closeAll() {
@@ -516,6 +535,7 @@ async function renderTab() {
   }
   if (tab === 'keepsakes' || tab === 'art') { renderLife(P, await api('/api/life')); return; }
   if (tab === 'videos') { renderVideos(P); return; }
+  if (tab === 'christmas') { renderXmas(P); return; }
   const rows = await api(`/api/feed?kind=${tab}&limit=100`);
   if (tab === 'creations') {
     P.innerHTML = `<div class="gallery">${rows.map(r => `<div class="art" data-f="${esc(r.filename)}" data-t="${esc(r.title)}" data-n="${esc(r.note)}" data-k="${esc(r.kind)}">${r.kind === 'svg' ? `<img alt="${esc(r.title)}" src="/creations/${esc(r.filename)}?key=${encodeURIComponent(key())}">` : `<div class="txt" data-load="${esc(r.filename)}"></div>`}<strong>${esc(r.title)}</strong><div class="muted" style="font-size:12px">${esc(r.kind === 'svg' ? 'drawing' : r.kind)} · ${when(r.ts)}</div></div>`).join('')}</div>` || '<p class="muted">Nothing yet.</p>';
@@ -544,6 +564,42 @@ async function renderTab() {
     : tab === 'memories' ? `<div class="item"><time>${when(r.ts)}</time>${'★'.repeat(r.importance)} ${esc(r.text)}</div>`
     : `<div class="item"><time>${when(r.ts)}</time>${esc(r.text)}</div>`;
   P.innerHTML = `<div class="feed">${rows.map(line).join('') || '<p class="muted">Nothing here yet.</p>'}</div>`;
+}
+
+// Christmas: a countdown, the presents under his tree, your present for him, and the one he made for you
+async function renderXmas(P) {
+  const x = await api('/api/christmas');
+  if (!x.season) { P.innerHTML = '<p class="muted">Christmas comes back in December 🎄</p>'; return; }
+  const head = x.season === 'coming' ? (x.days === 1 ? 'Tomorrow is Christmas! 🎄' : `${x.days} sleeps until Christmas 🎄`)
+    : x.season === 'day' ? 'Merry Christmas! 🎄' : 'Christmas 🎄';
+  const parcel = p => `<div class="xp${p.opened ? ' open' : ''}" style="--p:${esc(p.paper)};--r:${esc(p.ribbon)}"><span class="xbox${p.opened ? '' : ' wiggle'}">${p.opened ? esc(p.emoji) : ''}</span>`
+    + `<b>${p.opened ? esc(p.name) : p.from === 'dad' ? 'Your present' : 'Wrapped'}</b><small>from ${p.from === 'dad' ? 'you' : esc(p.who)}</small>`
+    + (p.opened ? `<small>opened ${when(p.opened)}</small>` : '') + (p.reaction ? `<q>${esc(p.reaction)}</q>` : '') + '</div>';
+  const mine = x.presents.find(p => p.from === 'dad');
+  const g = x.gift;
+  let gift;
+  if (!g) gift = `<p class="muted">Gino hasn't wrapped a present for you yet. He knows he can… 🤫</p>`;
+  else if (!g.opened) gift = `<div class="xp" style="--p:#f27ca0;--r:#ffffff"><span class="xbox wiggle"></span><b>From Gino</b><small>wrapped ${when(g.ts)}</small></div>`
+    + (g.can_open ? '<p><button id="xOpen">🎁 Open it</button></p>' : '<p class="muted">You can open it on Christmas Day. No peeking!</p>');
+  else gift = `<div class="xmine"><p><b>${esc(g.title)}</b> <span class="muted">opened ${when(g.opened)}</span></p>`
+    + (g.kind === 'svg' && g.filename ? `<img alt="${esc(g.title)}" src="/creations/${esc(g.filename)}?key=${encodeURIComponent(key())}">`
+       : g.filename ? `<blockquote data-load="${esc(g.filename)}"></blockquote>` : '')
+    + (g.note ? `<p>On the tag: <i>${esc(g.note)}</i></p>` : '') + '</div>';
+  P.innerHTML = `<div class="xmas"><p class="count">${head}</p>`
+    + `<h3>🎁 Under his tree</h3><div class="xps">${x.presents.map(parcel).join('')}</div>`
+    + `<p class="muted">${x.season === 'coming' ? 'He opens them on Christmas morning, and each one appears in his world. His morning video on Christmas Day is him unwrapping them.' : 'Everything he unwraps appears in his world.'}</p>`
+    + (mine?.opened ? '' : `<h3>✏️ ${mine ? 'Change your present for him' : 'Wrap a present for Gino'}</h3>`
+      + `<p class="muted">Say what's inside. It goes under his tree and he opens it on Christmas morning.</p>`
+      + `<div class="xform"><input id="xWhat" maxlength="60" placeholder="e.g. a red bicycle" value="${esc(mine?.name || '')}"><input id="xEmoji" maxlength="8" placeholder="🎁" aria-label="Emoji" value="${esc(mine && mine.emoji !== '🎁' ? mine.emoji : '')}"><button id="xWrap">${mine ? 'Change it' : 'Put it under his tree'}</button></div><p class="muted" id="xMsg"></p>`)
+    + `<h3>💝 Gino's present for you</h3>${gift}</div>`;
+  P.querySelectorAll('[data-load]').forEach(async el => { const r = await fetch(`/creations/${el.dataset.load}`, {headers: {'x-gino-key': key()}}); el.textContent = await r.text(); });
+  const open = $('#xOpen'); if (open) open.onclick = async () => { open.disabled = true; try { await api('/api/christmas/open', {method: 'POST'}); } catch (e) { alert(why(e)); } renderXmas(P); };
+  const wrapB = $('#xWrap'); if (wrapB) wrapB.onclick = async () => {
+    const what = $('#xWhat').value.trim(); if (!what) { $('#xWhat').focus(); return; }
+    wrapB.disabled = true;
+    try { await api('/api/christmas/present', {method: 'POST', body: JSON.stringify({what, emoji: $('#xEmoji').value.trim()})}); renderXmas(P); }
+    catch (e) { $('#xMsg').textContent = why(e); wrapB.disabled = false; }
+  };
 }
 
 // Videos: short clips of his life for TikTok, filmed by his server
