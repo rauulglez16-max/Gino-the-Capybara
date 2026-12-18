@@ -64,6 +64,7 @@ window.setupClip = async (j) => {
   D.x = G.x - 1.1; D.y = G.y + 0.3;
   let t = 0; shots = j.shots.map(s => { const o = { ...s, t0: t, t1: t + s.dur }; t += s.dur; return o; });
   total = t;
+  shots.forEach((s, n) => { if (s.gift) gifts.set(s, makeGift(s.gift, n)); });
   out = document.createElement('canvas'); out.width = W; out.height = H; g = out.getContext('2d');
   g.imageSmoothingQuality = 'high';
   return Math.round(total * j.fps);
@@ -129,6 +130,11 @@ function startShot(s) {
     walkTo(x, y, t, s.dur * 0.7, () => { const c = G.carrying; if (c) { c.it.x = to[0]; c.it.y = to[1]; c.downAt = G.walkEnd; } });
   }
   if (s.pet) G.petAt = t;
+  if (s.gift) {   // a present at his feet, in front of him
+    const o = gifts.get(s), fx = Math.cos(G.yaw), fy = -Math.sin(G.yaw), at = inGrid(G.x + fx * 0.4 - fy * 0.32, G.y + fy * 0.4 + fx * 0.32);
+    o.g.position.copy(cellOf(at[0], at[1])); o.g.rotation.y = G.yaw + 0.4;
+    G.petAt = t + (s.gift.wrapped ? 1.2 : GIFT_POP + 0.1);   // a happy hop, arms up and hearts when it opens
+  }
   if (G.cute && !G.walk) G.turnTo = 'camera';   // a cute pose: he turns to the camera
   else G.turnTo = null;
   // the duck: what he's up to (his own wish, like on the live page)
@@ -147,6 +153,7 @@ function direct(s, t) {
   let centre;
   if (c.around === 'face') centre = P.faceAt(new THREE.Vector3());
   else if (c.around === 'gino') centre = new THREE.Vector3(root.position.x, Math.max(0, root.position.y) + 0.7, root.position.z);
+  if (c.around === 'gino' && gifts.has(s)) { const gp = gifts.get(s).g.position; centre.x = lerp(centre.x, gp.x, 0.4); centre.z = lerp(centre.z, gp.z, 0.4); }   // him and his present
   else if (Array.isArray(c.around)) centre = cellOf(c.around[0], c.around[1]).add(new THREE.Vector3(0, 0.8, 0));
   else centre = new THREE.Vector3(0, 0.6, 0);
   const a = c.from || [24, 12, -0.6], b = c.to || a;
@@ -320,6 +327,59 @@ function duckNow(s, t) {
   for (const s2 of [-1, 1]) { u['w' + s2].rotation.x = s2 * flap * 0.8; u['f' + s2].visible = !swim && !ride; u['f' + s2].position.x = 0.03 + (walking ? Math.sin(t * 14 + (s2 > 0 ? 0 : Math.PI)) * 0.06 : 0); }
 }
 
+// ------------------------------------------------------------------ Christmas presents (clips.py, kind 'christmas')
+// a wrapped box at his feet: it wiggles, the lid pops off in a burst of confetti and what's inside rises out of it,
+// spinning (made like the things in his meadow). A present he's giving away ("wrapped") stays wrapped.
+const gifts = new Map(), GIFT_POP = 1.5;
+function makeGift(gf, n) {
+  const g = new THREE.Group(), paper = P.mat(gf.paper || '#d62f2f', { clear: 0.8 }), rib = P.mat(gf.ribbon || '#f2c14e', { clear: 0.8 });
+  const B = (parent, m, w, h, d, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.castShadow = me.receiveShadow = true; parent.add(me); return me; };
+  B(g, paper, 0.9, 0.7, 0.9, 0, 0.35, 0); B(g, rib, 0.93, 0.71, 0.14, 0, 0.35, 0); B(g, rib, 0.14, 0.71, 0.93, 0, 0.35, 0);
+  const lid = new THREE.Group(); lid.position.y = 0.7; g.add(lid);
+  B(lid, paper, 1.0, 0.18, 1.0, 0, 0.09, 0); B(lid, rib, 1.02, 0.19, 0.15, 0, 0.09, 0); B(lid, rib, 0.15, 0.19, 1.02, 0, 0.09, 0);
+  for (const s2 of [-1, 1]) { const bow = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.05, 10, 20), rib); bow.position.set(s2 * 0.13, 0.27, 0); bow.rotation.set(0, s2 * 0.6, s2 * 0.7); lid.add(bow); }
+  let inside = null;
+  if (!gf.wrapped) {   // what's inside, sized to fit in the box (a bit bigger once it's out)
+    inside = P.build({ id: 90000 + n, kind: gf.kind || '', name: gf.name || '', emoji: gf.emoji || '🎁', color: gf.color || '', size: 1 });
+    inside.scale.setScalar(1); const sz = new THREE.Box3().setFromObject(inside).getSize(new THREE.Vector3());
+    inside.userData.fit = 1.2 * Math.min(1, +gf.size || 1) / Math.max(0.3, sz.x, sz.y, sz.z); inside.visible = false; g.add(inside); }
+  const cols = ['#ff4f7b', '#ffd23f', '#4fc3ff', '#7ee081', '#ffffff', '#9b6bff'], bits = [];
+  let seed = 7 + n * 31; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 40; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02, 0.06), P.mat(cols[i % cols.length], { clear: 0.5 }));
+    const a = rnd() * 6.283, sp = 0.8 + rnd() * 1.6;
+    b.userData.v = new THREE.Vector3(Math.cos(a) * sp, 3.2 + rnd() * 2.4, Math.sin(a) * sp); b.userData.spin = rnd() * 12;
+    b.visible = false; g.add(b); bits.push(b);
+  }
+  g.scale.setScalar(0.6); g.visible = false; P.scene.add(g);
+  return { g, lid, inside, bits, wrapped: !!gf.wrapped };
+}
+function giftNow(s, t) {
+  for (const [sh, o] of gifts) o.g.visible = sh === s;
+  const o = gifts.get(s); if (!o) return;
+  const st = t - s.t0, pop = o.wrapped ? 1e9 : GIFT_POP;
+  // a little wiggle (is it for me?), then it pops open
+  o.g.rotation.z = st < pop ? Math.sin(st * 24) * 0.07 * smooth(clamp01((st - 0.5) / 0.3)) * (o.wrapped ? 0.5 : 1) : 0;
+  const q = clamp01((st - pop) / 0.8);
+  o.lid.position.set(q * 0.9, 0.7 + Math.sin(q * Math.PI) * 1.3, q * 0.2); o.lid.rotation.set(q * 0.6, 0, -q * 2.4);
+  o.lid.scale.setScalar(1 - smooth((q - 0.6) / 0.4)); o.lid.visible = q < 1;
+  const ct = st - pop;
+  for (const b of o.bits) {
+    b.visible = ct > 0 && ct < 1.8;
+    if (!b.visible) continue;
+    const v = b.userData.v; b.position.set(v.x * ct, 0.75 + v.y * ct - 4.2 * ct * ct, v.z * ct);
+    if (b.position.y < 0.02) b.position.y = 0.02;
+    b.rotation.set(ct * b.userData.spin, ct * b.userData.spin * 0.7, 0);
+  }
+  if (o.inside) {
+    const r = smooth(clamp01((ct - 0.1) / 0.9));
+    o.inside.visible = r > 0.01;
+    o.inside.position.set(0, 0.3 + r * 0.75 + Math.sin(t * 2.2) * 0.05, 0);
+    o.inside.scale.setScalar(o.inside.userData.fit * r);
+    o.inside.rotation.y = ct * 0.9;
+  }
+}
+
 // ------------------------------------------------------------------ his things this frame
 function placeItems(s, t) {
   const showN = job.grow && Number.isFinite(grown) ? grown : Infinity;
@@ -479,6 +539,7 @@ function draw(t) {
   P.setWeather(s.weather === 'rain' ? 'rain' : ['snow', 'fog', 'cloudy'].includes(job.state.weather?.kind) ? job.state.weather.kind : '');
   const { act } = actors(s, t);
   duckNow(s, t);
+  giftNow(s, t);
   const focus = direct(s, t);
   placeItems(s, t);
   const k = clamp01((t - s.t0) / s.dur);

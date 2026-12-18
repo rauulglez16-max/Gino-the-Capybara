@@ -2,7 +2,7 @@
 import re
 import time
 
-from . import (artstyle, capsules, clips, comic, config, db, dreams, duck, inside, inventions, mastery, museum, news,
+from . import (artstyle, capsules, christmas, clips, comic, config, db, dreams, duck, inside, inventions, mastery, museum, news,
                public, shop, social, telegram, vitals, whatsapp)
 
 GRID_W, GRID_H = 16, 10
@@ -205,7 +205,7 @@ CLIP_TOOL = _t(
     "you made of a dream: only drawings already on your public website), 'made' (the newest thing you built or "
     "painted), 'cute' (quick cuts of you sitting, rolling, stretching, dancing, soaking, napping), 'tour' (you show "
     "visitors round your favourite things and their stories), 'grow' (your meadow starts empty and everything you "
-    "built pops up in the order you made it). Do the thing first (build it, paint it, publish it), then film it. Add a caption in your own words if "
+    "built pops up in the order you made it), 'christmas' (from Christmas Day: you unwrapping your presents). Do the thing first (build it, paint it, publish it), then film it. Add a caption in your own words if "
     "you like: anyone on the internet can read it, so the same privacy rules as your website apply. Dad looks at "
     "your videos and decides what goes on TikTok. One a day is plenty.",
     {"story": {"type": "string", "enum": list(clips.KINDS)},
@@ -249,6 +249,7 @@ def all_tools() -> list[dict]:
             + ([SOCIAL_TOOL] if social.configured() else []) + ([CLIP_TOOL] if clips.available() else [])
             + (SHOP_TOOLS if shop.configured() else [])
             + ([t for t in DUCK_TOOLS if t["name"] != "name_duck" or not duck.name()] if duck.enabled() else [])
+            + christmas.tools()  # open_present and wrap_gift_for_dad, only at Christmas time
             + (SERVER_TOOLS if config.WEB_ACCESS else []))
 
 
@@ -393,6 +394,10 @@ def run(name: str, a: dict, body: dict) -> str:
         return capsules.seal(body, a)
     if name == "open_time_capsule":
         return capsules.open_capsule(body, a)
+    if name == "open_present":
+        return christmas.open_present(body, a)
+    if name == "wrap_gift_for_dad":
+        return christmas.wrap_gift(body, a)
     if name == "talk_to_duck":
         return duck.gino_says(str(a.get("text", "")))
     if name == "name_duck":
