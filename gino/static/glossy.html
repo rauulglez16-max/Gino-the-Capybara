@@ -153,9 +153,9 @@ function direct(s, t) {
   let centre;
   if (c.around === 'face') centre = P.faceAt(new THREE.Vector3());
   else if (c.around === 'gino') centre = new THREE.Vector3(root.position.x, Math.max(0, root.position.y) + 0.7, root.position.z);
-  if (c.around === 'gino' && gifts.has(s)) { const gp = gifts.get(s).g.position; centre.x = lerp(centre.x, gp.x, 0.4); centre.z = lerp(centre.z, gp.z, 0.4); }   // him and his present
   else if (Array.isArray(c.around)) centre = cellOf(c.around[0], c.around[1]).add(new THREE.Vector3(0, 0.8, 0));
   else centre = new THREE.Vector3(0, 0.6, 0);
+  if (c.around === 'gino' && gifts.has(s)) { const gp = gifts.get(s).g.position; centre.x = lerp(centre.x, gp.x, 0.4); centre.z = lerp(centre.z, gp.z, 0.4); }   // him and his present
   const a = c.from || [24, 12, -0.6], b = c.to || a;
   const dist = lerp(a[0], b[0], k), high = lerp(a[1], b[1], k), ang = lerp(a[2], b[2], k);
   if (s.__face === undefined) s.__face = onHim ? root.rotation.y : 0;
