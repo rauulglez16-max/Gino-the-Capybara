@@ -7,7 +7,7 @@ import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import (artstyle, budget, buildings, capsules, clips, comic, config, continuity, db, dreams, duck, inside, inventions,
+from . import (artstyle, budget, buildings, capsules, christmas, clips, comic, config, continuity, db, dreams, duck, inside, inventions,
                keepsakes, mastery, museum, news, public, shop, social, tools, vitals)
 
 log = logging.getLogger("gino.brain")
@@ -187,6 +187,7 @@ def context(body: dict, turn: bool = False) -> str:
             lines.append(extra)
     lines.append(museum.context_lines())
     lines.append(buildings.context_lines())
+    lines.append(christmas.context_lines(now, turn=turn))
     if turn:
         lines.append(comic.context_lines(now))
     if duck.enabled():
@@ -563,6 +564,21 @@ def _fake_life(body: dict) -> None:
     if age >= 2 and not db.q("SELECT 1 FROM capsules") and random.random() < 0.2:
         _do(body, "seal_time_capsule", favourite_thing="sitting in the pond at sunset",
             prediction="I'll have built a boat and sailed across the lake.", letter="Hello future me! Still chill?")
+    _fake_christmas(body)
+
+
+def _fake_christmas(body: dict) -> None:
+    """The practice brain at Christmas: wraps his newest creation for dad, and opens his presents on the day."""
+    if not christmas.season():
+        return
+    data = christmas.load()
+    newest = db.q("SELECT id FROM creations ORDER BY ts DESC LIMIT 1")
+    if not data.get("gift") and newest:
+        _do(body, "wrap_gift_for_dad", creation_id=newest[0]["id"], note="Merry Christmas dad! I made this for you 🧡")
+    if christmas.can_open():
+        for i, p in enumerate(data["presents"], 1):
+            if not p["opened"]:
+                _do(body, "open_present", number=i, reaction="Oh wow, I love it! Best Christmas ever.")
 
 
 def fake_reply(text: str, body: dict) -> str:
