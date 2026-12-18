@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 
-from . import config, db, duck, public, vitals
+from . import advent, config, db, duck, public, vitals
 
 log = logging.getLogger("gino.photo")
 MAX_BYTES = 950_000  # Bluesky refuses images over 1,000,000 bytes
@@ -59,6 +59,7 @@ def scene_state() -> dict:
         "vitals": vitals.snapshot(body), "weather": vitals.weather(local_now()),
         "habitat": habitat, "art": art,
         "duck": duck.camera_state(),   # his duck friend is in the picture too (no speech bubbles)
+        "advent": advent.public_state(local_now()),   # his advent row in December
     }
 
 

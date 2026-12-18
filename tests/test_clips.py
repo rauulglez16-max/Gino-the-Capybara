@@ -605,7 +605,7 @@ def test_a_photo_never_waits_hours_for_the_camera(monkeypatch):
             "T", (), {"start": lambda self: target(*args)})())
         said = social.post("A sunny afternoon by the lake.", "selfie", "Gino by the lake")
         assert said.startswith("Posting")  # the photo is taken in the background, his turn carries straight on
-        assert sent == [("A sunny afternoon by the lake.", b"")]  # camera busy: the words still go up
+        assert sent == [("A sunny afternoon by the lake.\n\n#capybara", b"")]  # camera busy: words still go up
         assert not social._photo_post["busy"]
     finally:
         photo._lock.release()
