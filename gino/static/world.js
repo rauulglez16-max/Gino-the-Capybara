@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
-import { seasonDecor, LOOKS } from './seasons.js';
+import { seasonDecor, LOOKS, PARTIES } from './seasons.js';
 import { U, env, B, mat, geos, part, rng, windy, buildItem, buildGino, textSprite, waterMat as sharedWater, ripples } from './kit.js?v=2';   // ?v= makes phones that kept an old copy fetch the new one
 import * as RW from './realworld.js';
 import { createDuck } from './duck.js';
@@ -60,6 +60,7 @@ const EMOJI = { happy: '😊', joyful: '😄', excited: '🤩', content: '😌',
 export function createWorld(container, tooltip, opts = {}) {
   // the look of the calendar: a season, or a special time like Christmas or cherry blossom (decorations + Gino's outfit)
   const look = LOOKS.includes(opts.look) ? opts.look : null;
+  const party = PARTIES.includes(opts.party?.kind) ? opts.party : null;   // his birthday or 100th day
   env.season = look === 'sakura' ? 'sakura' : look === 'christmas' ? 'winter' : SEASON[opts.season] ? opts.season : 'summer';
   env.artKey = opts.key || '';
   const S = SEASON[env.season];
@@ -286,7 +287,7 @@ export function createWorld(container, tooltip, opts = {}) {
   const gino = buildGino(); scene.add(gino);
   const G = gino.userData;
   const itemsGroup = new THREE.Group(); scene.add(itemsGroup);
-  const decor = look ? seasonDecor({ scene, gino, look, lite: env.lite, ground: groundY, cellX, cellZ, GW, GH }) : null;
+  const decor = look || party ? seasonDecor({ scene, gino, look, party, lite: env.lite, ground: groundY, cellX, cellZ, GW, GH }) : null;
   const itemObjs = new Map(); let ponds = [];
   let state = { pos: [7, 5], asleep: false, activity: '', habitat: [] }, placed = false;
   const target = new THREE.Vector3(), anchor = new THREE.Vector3();
