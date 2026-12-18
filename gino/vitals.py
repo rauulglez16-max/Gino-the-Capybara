@@ -218,7 +218,34 @@ def look(now: dt.datetime) -> str:
     return s
 
 
-def weather(now: dt.datetime) -> dict:
+def born_ts() -> float | None:
+    """When Gino first woke up (unix time), or None before he exists."""
+    try:
+        b = (db.get("body") or {}).get("born")
+    except Exception:
+        return None
+    return float(b) if b else None
+
+
+def party(now: dt.datetime, born: float | None = None) -> dict | None:
+    """A big day in Gino's life: his birthday (the day he was created, every year) or his 100th day."""
+    born = born_ts() if born is None else born
+    if not born:
+        return None
+    b = dt.datetime.fromtimestamp(born, now.tzinfo).date() if now.tzinfo else dt.date.fromtimestamp(born)
+    today = now.date()
+    if (today - b).days == 99:
+        return {"kind": "100days", "days": 100}
+    years = today.year - b.year
+    md = (b.month, b.day)
+    if md == (2, 29) and not (today.year % 4 == 0 and (today.year % 100 or today.year % 400 == 0)):
+        md = (2, 28)   # a leap-day birthday is kept on 28 February in other years
+    if years >= 1 and (today.month, today.day) == md:
+        return {"kind": "birthday", "years": years}
+    return None
+
+
+def weather(now: dt.datetime, born: float | None = None) -> dict:
     """The sky over Gino's world. Changes every three hours, the same for everyone looking."""
     s = season(now)
     block = f"{now:%Y-%m-%d}-{now.hour // 3}"
@@ -230,4 +257,9 @@ def weather(now: dt.datetime) -> dict:
     words = {"clear": "clear skies", "cloudy": "cloudy", "rain": "raining", "snow": "snowing", "fog": "foggy"}[kind]
     lk = look(now)
     extra = {"christmas": ", Christmas time", "sakura": ", the cherry trees are in blossom"}.get(lk, "")
-    return {"kind": kind, "season": s, "look": lk, "text": f"{words}, {s}{extra}"}
+    out = {"kind": kind, "season": s, "look": lk, "text": f"{words}, {s}{extra}"}
+    p = party(now, born)
+    if p:
+        out["party"] = p
+        out["text"] += ", Gino's birthday 🎂" if p["kind"] == "birthday" else ", Gino's 100th day 🎉"
+    return out
