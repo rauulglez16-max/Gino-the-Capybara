@@ -213,6 +213,65 @@ export async function createGlossy(canvas, opts) {
     beehive(g) { caps(g, '#8a5a3c', 0, 0.6, 0, 0.06, 1.0); for (let i = 0; i < 3; i++) ball(g, '#ffc23f', 0, 1.25 + i * 0.22, 0, 0.42 - i * 0.1, 0.16, 0.42 - i * 0.1); ball(g, '#5a3a20', 0, 1.25, 0.36, 0.08); },
     mound(g, o, r) { if (P.snow) { ball(g, '#ffffff', 0, 0.1, 0, 1.0, 0.5, 0.8); return; } const c = leafOf(r); ball(g, c, -0.4, 0.3, 0, 0.5); ball(g, c, 0.3, 0.35, 0, 0.56); ball(g, c, -0.05, 0.62, 0, 0.45); },
     path(g, o, r) { for (let i = 0; i < 6; i++) { const m = ball(g, P.path, -0.9 + i * 0.36 + r() * 0.1, 0.0, (r() - 0.5) * 0.9, 0.24, 0.04, 0.24); m.castShadow = false; } },
+    // his birthday (or 100th day): a party table with a cake and candles, presents, balloons, a banner and confetti
+    partyset(g) {
+      const pt = opts.party || { kind: 'birthday', years: 1 };
+      cyl(g, '#ffffff', 0, 0.74, 0, 0.95, 0.95, 0.08, 40); cyl(g, '#ff9ec4', 0, 0.66, 0, 0.97, 0.97, 0.14, 40);   // cloth
+      for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; ball(g, i % 2 ? '#ffd23f' : '#ff6b8b', Math.cos(a) * 0.97, 0.58, Math.sin(a) * 0.97, 0.06); }
+      caps(g, '#c99a6b', 0, 0.35, 0, 0.09, 0.5); cyl(g, '#c99a6b', 0, 0.04, 0, 0.45, 0.5, 0.08, 24);
+      // the cake: two soft tiers with drips of icing and sprinkles
+      cyl(g, '#ffe3ef', 0, 0.96, 0, 0.5, 0.5, 0.36, 36); cyl(g, '#fff6e8', 0, 1.29, 0, 0.36, 0.36, 0.3, 36);
+      for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; ball(g, '#ff8fb8', Math.cos(a) * 0.5, 1.1, Math.sin(a) * 0.5, 0.075, 0.11, 0.075); }
+      for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; ball(g, '#ff8fb8', Math.cos(a) * 0.36, 1.4, Math.sin(a) * 0.36, 0.06, 0.09, 0.06); }
+      const spr = ['#4fc3f7', '#ffd23f', '#7ee081', '#b48cff', '#ff6b8b'];
+      for (let i = 0; i < 18; i++) { const a = i * 2.39, k = 0.12 + (i % 4) * 0.06; ball(g, spr[i % 5], Math.cos(a) * k, 1.45, Math.sin(a) * k, 0.025, 0.015, 0.025); }
+      // candles: one for each year he's lived (a big one on his 100th day)
+      const n = pt.kind === 'birthday' ? Math.max(1, Math.min(9, +pt.years || 1)) : 1, cc = ['#4fc3f7', '#ffd23f', '#7ee081', '#b48cff'];
+      for (let i = 0; i < n; i++) {
+        const a = i / n * 6.283 + 0.4, k = n === 1 ? 0 : 0.2, x = Math.cos(a) * k, z = Math.sin(a) * k, h = n === 1 ? 0.34 : 0.24;
+        cyl(g, cc[i % 4], x, 1.44 + h / 2, z, 0.035, 0.035, h, 10);
+        const fl = new THREE.Group(); fl.position.set(x, 1.47 + h, z); g.add(fl);
+        const fm = mat('#ffb12a', { glow: '#ffb12a', glowK: -1.6, bump: false });
+        ball(fl, fm, 0, 0.03, 0, 0.045).castShadow = false; cone(fl, fm, 0, 0.09, 0, 0.044, 0.11, 10).castShadow = false;
+        flames.push(fl);
+      }
+      glow(g, 0, 1.8, 0, true);
+      // presents on the grass
+      for (const [x, z, w, h, c, rb] of [[1.35, 0.55, 0.55, 0.45, '#4fc3f7', '#ffd23f'], [1.05, 1.15, 0.42, 0.36, '#ff6b8b', '#ffffff'], [-1.3, 0.8, 0.5, 0.55, '#7ee081', '#ff6b8b']]) {
+        const b = new THREE.Group(); b.position.set(x, 0, z); b.rotation.y = x * 0.6; g.add(b);
+        box(b, c, 0, h / 2, 0, w, h, w, 0.04); box(b, rb, 0, h / 2 + 0.003, 0, w + 0.02, h + 0.01, 0.08, 0.02); box(b, rb, 0, h / 2 + 0.003, 0, 0.08, h + 0.01, w + 0.02, 0.02);
+        for (const s of [-1, 1]) { const l = ball(b, rb, s * 0.08, h + 0.06, 0, 0.09, 0.06, 0.05); l.rotation.z = s * 0.5; }
+      }
+      // balloons tied to the table, bobbing in the breeze
+      const bc = ['#ff4f7b', '#4fc3f7', '#ffd23f', '#b48cff', '#7ee081'];
+      [[-0.85, -0.45, 2.7], [-0.6, -0.75, 3.15], [0.75, -0.6, 2.95], [0.95, -0.2, 2.55], [-0.1, -0.85, 3.4]].forEach(([x, z, h], i) => {
+        const b = new THREE.Group(); b.position.set(x * 0.9, 0.75, z * 0.9); g.add(b);
+        const str = cyl(b, '#ffffff', 0, (h - 0.75) / 2, 0, 0.008, 0.008, h - 0.75, 4); str.castShadow = false;
+        const bl = ball(b, mat(bc[i], { clear: 1, rough: 0.15, bump: false }), 0, h - 0.75 + 0.3, 0, 0.3, 0.37, 0.3);
+        cone(bl, bc[i], 0, -1.0, 0, 0.12, 0.14, 10).rotation.x = Math.PI;
+        b.userData.bob = i; bobbers.push(b);
+      });
+      // a banner on two poles behind the table, with bunting
+      const big = pt.kind === 'birthday', cv = document.createElement('canvas'); cv.width = 1024; cv.height = 192;
+      const c2 = cv.getContext('2d'); c2.fillStyle = '#fff6e8'; c2.fillRect(0, 0, 1024, 192);
+      c2.font = `700 ${big ? 92 : 80}px Fredoka, Arial Rounded MT Bold, sans-serif`; c2.textAlign = 'center'; c2.textBaseline = 'middle';
+      c2.lineWidth = 14; c2.strokeStyle = '#ffffff'; c2.lineJoin = 'round';
+      const words = big ? 'HAPPY BIRTHDAY GINO!' : 'HAPPY 100th DAY GINO!';
+      const grd = c2.createLinearGradient(80, 0, 944, 0); ['#ff4f7b', '#ff9a1f', '#ffc61f', '#3fbf6a', '#3e9fe0', '#9b6bff'].forEach((cl, k) => grd.addColorStop(k / 5, cl));
+      c2.strokeText(words, 512, 100, 960); c2.fillStyle = grd; c2.fillText(words, 512, 100, 960);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const bn = add(g, new THREE.PlaneGeometry(3.4, 0.64), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide }), 0, 2.55, -1.35);
+      bn.castShadow = false;
+      for (const x of [-1.8, 1.8]) { caps(g, '#c99a6b', x, 1.45, -1.35, 0.06, 2.5); ball(g, '#ffd23f', x, 2.82, -1.35, 0.1); }
+      for (let i = 0; i < 11; i++) {
+        const x = -1.7 + i * 0.34, y = 2.12 - 0.12 * Math.sin((i + 0.5) / 11 * Math.PI);
+        const f = cone(g, bc[i % 5], x, y, -1.33, 0.13, 0.24, 3); f.rotation.set(0, 0, Math.PI); f.scale.z = 0.25;
+      }
+      // confetti on the grass
+      const r2 = rng(77);
+      for (let i = 0; i < 40; i++) { const a = r2() * 6.283, k = 1.0 + r2() * 1.5;
+        const p = box(g, spr[i % 5], Math.cos(a) * k, 0.012, Math.sin(a) * k, 0.1, 0.012, 0.06, 0.004); p.rotation.y = r2() * 3; p.castShadow = false; }
+    },
     bridge(g) { for (let i = -3; i <= 3; i++) { const x = i * 0.3, p = box(g, '#b77a4c', x, 0.12 + 0.3 * Math.cos(x / 1.1), 0, 0.26, 0.08, 1.0, 0.03); p.rotation.z = -Math.sin(x / 1.1) * 0.3; }
       for (const z of [-0.5, 0.5]) { const rail = add(g, new THREE.TorusGeometry(1.05, 0.04, 6, 24, Math.PI * 0.8), mat('#8a5a3c'), 0, -0.25, z); rail.rotation.z = Math.PI * 0.1; } },
   };
@@ -231,7 +290,7 @@ export async function createGlossy(canvas, opts) {
     for (const [re, k] of KEYWORDS) if (re.test(n)) return k;
     return null;
   }
-  const spinners = [], flames = [], blinkers = [], wavers = [];
+  const spinners = [], flames = [], blinkers = [], wavers = [], bobbers = [];
   function glow(g, x, y, z, fire) { glowSpots.push({ g, at: new THREE.Vector3(x, y, z), fire }); }
   // something he invented that isn't one of the kinds above: its emoji on a round wooden sign
   const emojiMats = new Map();
@@ -249,7 +308,7 @@ export async function createGlossy(canvas, opts) {
     add(g, new THREE.PlaneGeometry(0.8, 0.8), emojiMats.get(emoji), 0, 1.45, -0.065, false).rotation.y = Math.PI;   // and on the back
   }
   const FLAT = new Set(['path', 'bridge', 'pond', 'garden', 'picnic']);
-  const TALL = { house: 1.15, gallery: 1.1, tree: 1.0, pine: 1.0 };
+  const TALL = { house: 1.15, gallery: 1.1, tree: 1.0, pine: 1.0, partyset: 1.0 };
   const itemsGroup = new THREE.Group(); scene.add(itemsGroup);
   function build(it) {
     const kind = kindOf(it), r = rng((it.id || 1) * 7 + 3), g = new THREE.Group();
@@ -258,7 +317,7 @@ export async function createGlossy(canvas, opts) {
     const s = Math.max(0.4, Math.min(2.5, +it.size || 1)) * (TALL[kind] || 0.85);
     g.userData = { kind, id: it.id, size: s, base: s, flat: FLAT.has(kind) };
     g.scale.setScalar(s);
-    if (kind !== 'house' && kind !== 'gallery') g.rotation.y = (r() - 0.5) * 0.7;
+    if (kind !== 'house' && kind !== 'gallery' && kind !== 'partyset') g.rotation.y = (r() - 0.5) * 0.7;
     return g;
   }
 
@@ -416,8 +475,22 @@ export async function createGlossy(canvas, opts) {
   const FACE_L = new THREE.Vector3(0, 1.86 - NECK_Y, 0.4);
   const faceAt = (out = new THREE.Vector3()) => gino.neck.localToWorld(out.copy(FACE_L));
   // his outfit for the season: a red hat for Christmas, a scarf in winter and autumn, a flower in spring
+  // (on his birthday or 100th day: a party hat instead)
   {
-    if (P.xmas) {
+    if (opts.party) {   // his birthday or 100th day: a stripy party hat with a pompom, a little tilted
+      const hat = new THREE.Group(); hat.position.set(0.12, 2.3 - NECK_Y, -0.02); hat.rotation.z = -0.28; gino.neck.add(hat);
+      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const c2 = cv.getContext('2d');
+      ['#ff4f7b', '#ffd23f', '#4fc3f7', '#7ee081'].forEach((cl, k) => { c2.fillStyle = cl; for (let y = -256 + k * 64; y < 512; y += 256) { c2.beginPath(); c2.moveTo(0, y); c2.lineTo(256, y - 80); c2.lineTo(256, y - 16); c2.lineTo(0, y + 64); c2.fill(); } });
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      add(hat, new THREE.ConeGeometry(0.27, 0.72, 32, 1, true), new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.35, clearcoat: 0.8, side: THREE.DoubleSide }), 0, 0.36, 0);
+      ball(hat, mat('#ffffff', { clear: 0 }), 0, 0.76, 0, 0.11);
+      add(hat, new THREE.TorusGeometry(0.27, 0.035, 8, 32).rotateX(Math.PI / 2), mat('#ffd23f'), 0, 0.01, 0);
+    }
+    if (opts.party) {
+      if ((opts.season === 'winter' || opts.season === 'autumn') && !P.xmas) {   // he keeps his scarf
+        add(gino.body, new THREE.TorusGeometry(0.43, 0.12, 14, 36).rotateX(Math.PI / 2), mat(opts.season === 'winter' ? '#e8414a' : '#f2a33a'), 0, 1.22, 0.02).scale.set(1, 1, 0.95);
+      }
+    } else if (P.xmas) {
       const hat = new THREE.Group(); hat.position.set(0.05, 2.28 - NECK_Y, -0.05); hat.rotation.z = -0.25; gino.neck.add(hat);
       add(hat, new THREE.TorusGeometry(0.42, 0.1, 12, 32).rotateX(Math.PI / 2), mat('#ffffff', { clear: 0 }));
       const c = cone(hat, '#e3343f', 0.08, 0.42, 0, 0.44, 0.85, 32); c.rotation.z = -0.35;
@@ -497,6 +570,7 @@ export async function createGlossy(canvas, opts) {
     for (const f2 of flames) { f2.scale.y = f2.userData.sy ??= f2.scale.y; f2.scale.y = f2.userData.sy * (1 + 0.15 * Math.sin(t * 14 + f2.id)); }
     for (const b of blinkers) b.material.emissiveIntensity = (Math.floor(t * 3) + b.userData.blink) % 2 ? 1.6 : 0.2;
     for (const w of wavers) w.rotation.y = Math.sin(t * 4) * 0.25;
+    for (const b of bobbers) { const k = b.userData.bob; b.rotation.z = Math.sin(t * 1.3 + k * 1.7) * 0.07; b.rotation.x = Math.cos(t * 1.1 + k) * 0.05; }
     clouds.forEach((c, i) => { c.userData.x0 ??= c.position.x; c.position.x = c.userData.x0 + t * 0.4 * (1 + i * 0.15); });
     for (const it of itemsGroup.children) if (it.userData.water) it.userData.water.material.color.set(night > 0.5 ? '#3f6aa0' : P.snow ? '#bfe6f5' : '#5cc8ef');
     // rain and snow fall around the camera

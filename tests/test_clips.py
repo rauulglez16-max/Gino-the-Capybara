@@ -1029,3 +1029,21 @@ def test_gino_also_says_the_captions_in_his_own_words(monkeypatch):
     assert all(l.get("voiced") for l in clips.script(job)["lines"] if l["text"].startswith("Belly up"))
     night = [l["say"] for l in voice.lines(clips.plan("night"))]
     assert not any(s.startswith("Gino curls up") for s in night)  # the story lines stay silent
+
+
+@pytest.mark.parametrize("kind", clips.KINDS)
+def test_on_his_birthday_every_video_opens_with_him_saying_so(kind, monkeypatch):
+    real = vitals.weather
+    monkeypatch.setattr(vitals, "weather", lambda now, born=None: {**real(now), "party": {"kind": "birthday", "years": 2}})
+    job = clips.plan(kind)
+    assert job["state"]["weather"]["party"]["years"] == 2   # the camera page puts up the party and his party hat
+    assert job["shots"][0]["captions"][0]["text"] == "It's my birthday! 🎂"
+    assert job["caption"].startswith("It's Gino's birthday! 🎂🥳 He's 2 years old today.")
+    assert job["title"] == "Gino's birthday" and public.check(words(job)) is None
+
+
+def test_his_100th_day_video():
+    shots = [{"captions": []}]
+    text, title = clips._party_words({"kind": "100days", "days": 100}, shots, "A day in Gino's life.", "A day")
+    assert shots[0]["captions"][0]["text"] == "It's my 100th day! 🎉" and title == "Gino's 100th day"
+    assert text.startswith("It's Gino's 100th day!")
