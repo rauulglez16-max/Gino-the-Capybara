@@ -369,6 +369,23 @@ def _tour_stops(state: dict) -> list[dict]:
     return out
 
 
+def _party_words(party: dict, shots: list[dict], text: str, title: str) -> tuple[str, str]:
+    """On his birthday (or his 100th day) his video opens with him saying so, and the post says so too."""
+    if party.get("kind") == "100days":
+        hello, intro, title = "It's my 100th day! 🎉", "It's Gino's 100th day! 🎉🥳", "Gino's 100th day"
+    else:
+        n = int(party.get("years") or 1)
+        hello = "It's my birthday! 🎂"
+        intro = f"It's Gino's birthday! 🎂🥳 He's {n} year{'s' if n != 1 else ''} old today."
+        title = "Gino's birthday"
+    first = shots[0].setdefault("captions", [])
+    if first and first[0].get("style") == "speech":
+        first[0] = {**first[0], "text": hello}
+    else:
+        first.insert(0, _say(hello, 0.25, 2.3))
+    return f"{intro} {text}", title
+
+
 def plan(kind: str, now: float | None = None) -> dict:
     """The shots, captions and the post's text for one clip. Everything in it is safe for the whole world."""
     now = now or time.time()
@@ -590,6 +607,10 @@ def plan(kind: str, now: float | None = None) -> dict:
         what = " ".join(s.rstrip(".") + "." for s in lines[:2])
         text = f"A day in Gino's life 🌿 {what} He's an AI capybara who lives his own life, all on his own."
         title = "A day in Gino's life"
+
+    party = (state.get("weather") or {}).get("party")
+    if party:  # his birthday or 100th day: the party is in his meadow, and he says so
+        text, title = _party_words(party, shots, text, title)
 
     for shot in shots:  # every bubble and caption is checked again, just in case
         shot["captions"] = [c for c in shot.get("captions", []) if c["text"] and not public.check(c["text"])]
