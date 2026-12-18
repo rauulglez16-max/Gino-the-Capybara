@@ -13,6 +13,8 @@ Seven kinds of clip, each a little story told from his own records:
   cute    "Cute moments": quick cuts of him sitting, rolling, stretching, dancing, soaking in his pond, napping...
   tour    "Home tour": he shows you round his favourite things, one by one, with the stories behind them
   grow    "Watch my home grow": his meadow starts empty and everything he built pops up in the order he made it
+  song    "Gino sings": he sings a little song he wrote about his day, in his cartoon voice, with the words on screen
+          (the glossy cartoon look only; see song.py)
 
 Privacy: every word that goes into a clip or its caption goes through public.check(), the same filter as his
 public website, and only drawings he already put on a public page are shown. Nothing from chats, memories or
@@ -36,14 +38,14 @@ import tempfile
 import threading
 import time
 
-from . import config, db, keepsakes, live, photo, public, vitals, voice
+from . import config, db, keepsakes, live, photo, public, song, vitals, voice
 
 log = logging.getLogger("gino.clips")
-KINDS = ("day", "night", "dream", "made", "cute", "tour", "grow")
+KINDS = ("day", "night", "dream", "made", "cute", "tour", "grow", "song")
 KIND_NAMES = {"day": "A day in Gino's life", "night": "While you sleep", "dream": "A dream, then a painting",
               "made": "Something he made", "cute": "Cute moments", "tour": "Home tour",
-              "grow": "Watch my home grow"}
-EVERYDAY = ("day", "cute", "night", "tour", "grow")  # on days with no fresh dream or new thing, these take turns
+              "grow": "Watch my home grow", "song": "Gino sings"}
+EVERYDAY = ("day", "cute", "night", "tour", "grow", "song")  # on days with no fresh dream or new thing, these take turns
 FLAT_THINGS = ("path", "pond", "bridge")  # not worth a stop on a home tour
 SOUNDS = config.ROOT / "gino" / "sounds"
 CLIPS_DIR = config.DATA_DIR / "clips"
@@ -213,6 +215,8 @@ def _choices(now: float | None = None, everyday_all: bool = False) -> list[str]:
     out = []
     if any(not _already(f"art:{a['id']}") for a in _public_art(fresh, dream=True)):
         out.append("dream")
+    if can_sing() and _fresh_song(fresh):  # a song he wrote himself: he can't wait to sing it
+        out.append("song")
     if any(not _already(f"item:{b['id']}") for b in _built(fresh)) or \
             any(not _already(f"art:{a['id']}") for a in _public_art(fresh)):
         out.append("made")
@@ -220,14 +224,24 @@ def _choices(now: float | None = None, everyday_all: bool = False) -> list[str]:
     # one he filmed last, so his videos don't all look the same)
     things = db.q("SELECT kind FROM habitat")
     ok = [k for k in EVERYDAY if (k != "tour" or sum(1 for t in things if t["kind"] not in FLAT_THINGS) >= 3)
-          and (k != "grow" or len(things) >= 5)]
+          and (k != "grow" or len(things) >= 5) and (k != "song" or can_sing())]
     last = db.q("SELECT kind FROM clips WHERE status!='failed' ORDER BY id DESC LIMIT 1")
     fresh_ok = [k for k in ok if not last or k != last[0]["kind"]] or ok
     i = int(now // 86400) % len(fresh_ok)
-    out += fresh_ok[i:] + fresh_ok[:i]  # today's turn first, then the rest in order
+    out += [k for k in fresh_ok[i:] + fresh_ok[:i] if k not in out]  # today's turn first, then the rest in order
     if everyday_all:
         out += [k for k in ok if k not in out]
     return out
+
+
+def can_sing() -> bool:
+    """Song videos need the glossy cartoon look (it has the singing mouth and the words on screen) and his voice."""
+    return config.CLIP_STYLE == "glossy" and voice.wanted() and voice.installed()
+
+
+def _fresh_song(since: float) -> dict | None:
+    """His newest song he hasn't sung in a video yet (written since `since`)."""
+    return next(iter(song.unsung(since, lambda sid: _already(f"song:{sid}"))), None)
 
 
 # ---------------------------------------------------------------- the script for one clip
@@ -240,6 +254,7 @@ def _end() -> list[str]:
 # ---- close-ups: every clip opens on his face, cuts back to it between scenes and ends zooming into it
 FACE = [1.75, 0.22, 0.22]  # distance, height and angle of the close-up (angle 0: straight in front of his face)
 END_SHOT = 4.0             # the closing zoom into his face; the name card shows for its last END_SECONDS
+SONG_AT = 2.4              # in a song video, the music starts this far in (as the opening close-up pulls back)
 NOT_CARRIED = ("pond", "path", "bridge", "garden", "house", "fountain", "windmill", "tent", "pumpkins")
 GRID = (16, 10)            # his meadow, in squares (as in static/world.js)
 
@@ -514,6 +529,54 @@ def plan(kind: str, now: float | None = None) -> dict:
                     f"{len(rows)} things, every one his own idea. He's an AI capybara who makes his own world.")
             title = "Watch my home grow"
 
+    if kind == "song":
+        tune = None
+        if can_sing():
+            tune_song = _fresh_song(now - song.FRESH_DAYS * 86400) or song.compose_for_video()
+            if tune_song:
+                tune = song.compose(tune_song["lines"], seed=tune_song["id"])
+        if not tune:
+            kind = "cute"
+        else:
+            source = f"song:{tune_song['id']}"
+            name = tune_song["title"]
+            line_shots, cuts = [], song.line_cuts(tune)
+            looks = [  # one look per line: close-up singing, a little dance, at his favourite thing, close-up again
+                {"pose": "sing", "cute": "sing", "emotion": "happy", "face": True,
+                 "cam": {"around": "face", "track": True, "from": [2.3, 0.3, 0.35], "to": FACE}},
+                {"pose": "dance", "emotion": "excited",
+                 "cam": {"around": "gino", "from": [5.2, 1.9, -0.45], "to": [4.3, 1.6, -0.2]}},
+                {"pose": "sing", "cute": "sing", "emotion": "content", "near": None,
+                 "cam": {"around": "gino", "from": [5.4, 2.0, 1.15], "to": [4.6, 1.7, 1.35]}},
+                {"pose": "sing", "cute": "sing", "emotion": "joyful", "face": True,
+                 "cam": {"around": "face", "track": True, "from": [1.9, 0.25, -0.35], "to": [2.4, 0.4, -0.6]}},
+            ]
+            fav = _favourite(state, ("bench", "pond", "flowers", "piano", "campfire", "house"))
+            h = 10.0
+            for i, (line, (a, b)) in enumerate(zip(tune["lines"], cuts)):
+                look = dict(looks[i % len(looks)])
+                if "near" in look:
+                    look.pop("near")
+                    if fav:
+                        look["near"] = {"id": fav["id"], "dist": _near(fav), "side": 0.9}
+                line_shots.append({"dur": round(b - a, 3), "hour": [h, h + 0.8], "weather": rain, **look,
+                                   "captions": [song.karaoke(line, a)]})
+                h += 1.0
+            hi = _opener([9.5, 10], "I wrote a song! 🎵", mood="excited", weather=rain)
+            hi["dur"] = round(SONG_AT + cuts[0][0], 3)
+            hi["cam"]["to"] = [3.2, 0.9, 0.3]
+            end_at = SONG_AT + cuts[-1][1]
+            bye = _ending({**line_shots[-1], "hour": [h, h + 0.3]}, "Thank you! 💛", mood="happy")
+            bye["dur"] = round(max(END_SHOT, SONG_AT + tune["seconds"] + 0.4 - end_at), 3)
+            for c in bye["captions"]:
+                c["at"], c["until"] = 0.2, round(bye["dur"] - END_SECONDS + 0.3, 3)
+            shots = [hi, *line_shots, bye]
+            extra = {"song": {"id": tune_song["id"], "title": name, "at": SONG_AT, "bpm": tune["bpm"], "tune": tune}}
+            lyric = " / ".join(tune_song["lines"]).rstrip(".!?") + "."
+            text = (f"Gino wrote a song about his day and sang it 🎵 “{name}”: {lyric} "
+                    "He's an AI capybara who makes up his own songs.")
+            title = f"Gino sings “{name}”"
+
     if kind == "cute":
         rng = random.Random(int(now // 86400))
         pool = [(act, cap, mood, None, cute) for act, cap, mood, cute in CUTE_FREE]
@@ -603,7 +666,7 @@ def plan(kind: str, now: float | None = None) -> dict:
             "state": state, "shots": shots, "end": _end(), "end_seconds": END_SECONDS, "quality": LOOK["jpeg"],
             "render_scale": config.CLIP_RENDER_SCALE, "detail": LOOK["detail"], "film": LOOK["film"],
             "crf": LOOK["crf"], "preset": LOOK["preset"], "sounds": sounds, "style": config.CLIP_STYLE,
-            "voice": _voiced(config.CLIP_STYLE), "tune": _tune(config.CLIP_STYLE, sounds), **extra}
+            "voice": _voiced(config.CLIP_STYLE), "tune": kind != "song" and _tune(config.CLIP_STYLE, sounds), **extra}
 
 
 def _tune(style: str, sounds: list[list]) -> bool:
@@ -744,7 +807,9 @@ def script(job: dict) -> dict:
         for c in shot.get("captions", []):
             line = {"text": c["text"], "at": round(t + c.get("at", 0), 2),
                     "until": round(t + c.get("until", shot["dur"]), 2)}
-            if c.get("style") == "speech" or c.get("his"):
+            if c.get("style") == "karaoke":  # words of his song: he sings them in the video, nobody reads them out
+                line["sung"] = line["speech"] = line["voiced"] = True
+            elif c.get("style") == "speech" or c.get("his"):
                 line["speech"] = True  # said by Gino (a bubble beside his face, or a caption in his own words)
                 if job.get("voice"):
                     line["voiced"] = True  # ...and he says it out loud in the video: the polish doesn't read it again
@@ -1035,9 +1100,10 @@ def context_lines() -> str:
         return ""
     rows = db.q("SELECT title, tiktok_status FROM clips WHERE status='ready' AND gone=0 ORDER BY id DESC LIMIT 3")
     if not rows:
-        return "You have a video camera now: make_clip films a short video of your life for your TikTok."
+        return ("You have a video camera now: make_clip films a short video of your life for your TikTok." +
+                (" " + song.context_lines() if can_sing() else ""))
     seen = "; ".join(r["title"] + (" (on TikTok)" if r["tiktok_status"] == "posted" else "") for r in rows)
-    return f"Your latest videos: {seen}."
+    return f"Your latest videos: {seen}." + (" " + song.context_lines() if can_sing() else "")
 
 
 # ---------------------------------------------------------------- the browser side (separate process)
@@ -1105,6 +1171,17 @@ def _render(job: dict, out: str) -> None:
             labels = "".join(f"[gv{i}]" for i in range(len(said)))
             audio_filter = (audio_filter.replace("[aout]", "[bed]") + ";" + ";".join(v_parts) +
                             f";[bed]{labels}amix=inputs={len(said) + 1}:normalize=0:duration=first,alimiter=limit=0.9[aout]")
+    if job.get("song"):  # a song video: his song (his singing and the band) over his meadow sounds, made quieter
+        try:
+            sung = song.render(job["song"]["tune"], voice.path(), os.path.join(tmp.name, "song.wav"))
+            audio_in += ["-i", sung]
+            n = audio_in.count("-i")
+            at = int(job["song"]["at"] * 1000)
+            audio_filter = (audio_filter.replace("[aout]", "[bed0]") +
+                            f";[bed0]volume=0.45[bed1];[{n}:a]aresample=48000,adelay={at}:all=1,volume=1.15[sing]"
+                            ";[bed1][sing]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9[aout]")
+        except Exception as e:  # noqa: BLE001  (the pictures and the words still make a video)
+            print(f"clip: no song this time ({e})", file=sys.stderr)
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
            "-f", "image2pipe", "-framerate", str(job["fps"]), "-c:v", "mjpeg", "-i", "-", *audio_in,
            "-filter_complex", audio_filter, "-map", "0:v", "-map", "[aout]", *_video_filter(job),

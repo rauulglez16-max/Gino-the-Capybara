@@ -340,7 +340,8 @@ def test_ordinary_days_take_turns_between_the_everyday_stories():
     for i, (kind, x) in enumerate([("bench", 2), ("lamp", 5), ("hammock", 8), ("flowers", 11), ("pond", 13)]):
         build(f"thing {i}", kind, x, 3)
     db.x("UPDATE habitat SET ts=0")  # not new any more, so they don't need a "made" clip
-    assert {clips.best_kind(time.time() + d * day) for d in range(30)} == set(clips.EVERYDAY)
+    # (song videos need his voice, which is off in these tests: test_song.py has them)
+    assert {clips.best_kind(time.time() + d * day) for d in range(30)} == set(clips.EVERYDAY) - {"song"}
     # the story he filmed last isn't picked again straight away
     db.x("INSERT INTO clips(ts,kind,title,status) VALUES(?,?,?,?)", (time.time(), "cute", "x", "ready"))
     assert "cute" not in {clips.best_kind(time.time() + d * day) for d in range(30)}

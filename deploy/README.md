@@ -339,7 +339,7 @@ press **+**, pick the video, paste the caption, and before posting turn on **AI-
 | Command | What it does |
 | --- | --- |
 | `gino clips` | Is the video camera on or off |
-| `gino clips test` | Film a test video now (add `day`, `night`, `dream`, `made`, `cute`, `tour` or `grow` to choose) |
+| `gino clips test` | Film a test video now (add `day`, `night`, `dream`, `made`, `cute`, `tour`, `grow` or `song` to choose; `song` sings his newest song) |
 | `gino clips daily off` | Stop his morning and night videos (he only films when you ask). `daily on` turns them back on |
 | `gino clips times 7 19` | When his morning and night videos start (hours, 0 to 23: here 7am and 7pm) |
 | `gino clips quality hd` | Full HD videos with all the detail (the default). `basic` = the older, quicker look |
