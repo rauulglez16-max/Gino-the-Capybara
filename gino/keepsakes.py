@@ -136,6 +136,9 @@ def public_story(item: dict) -> str:
     if origin.startswith("capsule:"):  # built from parts, so one private sentence doesn't hide the rest
         from . import capsules
         return capsules.public_story(origin, item)
+    if origin.startswith("christmas:"):
+        from . import christmas
+        return christmas.public_story(origin, item)
     if origin.startswith("invention:"):
         from . import inventions
         return inventions.public_story(origin, item)

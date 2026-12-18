@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import (advent, artstyle, brain, clips, comic, config, db, dreams, duck, inside, live, museum, news, polish, public, roadmap,
+from . import (advent, artstyle, brain, christmas, clips, comic, config, db, dreams, duck, inside, live, museum, news, polish, public, roadmap,
                shop, stream, telegram, tiktok, timeline, vitals, welcome, whatsapp)
 
 log = logging.getLogger("gino")
@@ -287,6 +287,36 @@ def nudge():
     body["asleep_until"] = 0
     vitals.save(body)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- Christmas (christmas.py)
+
+@app.get("/api/christmas", dependencies=[Depends(auth)])
+def christmas_state():
+    """The countdown, the presents under Gino's tree and the present he wrapped for dad (sealed until Christmas)."""
+    return christmas.for_dad()
+
+
+class PresentIn(BaseModel):
+    what: str = Field(min_length=1, max_length=60)
+    emoji: str = Field(default="", max_length=8)
+
+
+@app.post("/api/christmas/present", dependencies=[Depends(auth)])
+def christmas_present(p: PresentIn):
+    """Dad puts a present for Gino under the tree (he types what's inside)."""
+    msg = christmas.dad_wraps(p.what, p.emoji)
+    if not msg.startswith("Your present"):
+        raise HTTPException(409, msg)
+    return {"ok": True, "message": msg, **christmas.for_dad()}
+
+
+@app.post("/api/christmas/open", dependencies=[Depends(auth)])
+def christmas_open():
+    """Dad unwraps the present Gino made him (only from Christmas Day)."""
+    if not christmas.dad_opens():
+        raise HTTPException(409, "Not yet! It opens on Christmas Day.")
+    return christmas.for_dad()
 
 
 @app.get("/creations/{filename}", dependencies=[Depends(auth)])

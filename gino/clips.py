@@ -13,6 +13,8 @@ Seven kinds of clip, each a little story told from his own records:
   cute    "Cute moments": quick cuts of him sitting, rolling, stretching, dancing, soaking in his pond, napping...
   tour    "Home tour": he shows you round his favourite things, one by one, with the stories behind them
   grow    "Watch my home grow": his meadow starts empty and everything he built pops up in the order he made it
+  christmas  "Gino's Christmas morning" (25 Dec to 6 Jan): he unwraps the presents under his tree (christmas.py).
+             His morning video on Christmas Day is always this one.
 
 Privacy: every word that goes into a clip or its caption goes through public.check(), the same filter as his
 public website, and only drawings he already put on a public page are shown. Nothing from chats, memories or
@@ -36,13 +38,13 @@ import tempfile
 import threading
 import time
 
-from . import config, db, keepsakes, live, photo, public, vitals, voice
+from . import christmas, config, db, keepsakes, live, photo, public, vitals, voice
 
 log = logging.getLogger("gino.clips")
-KINDS = ("day", "night", "dream", "made", "cute", "tour", "grow")
+KINDS = ("day", "night", "dream", "made", "cute", "tour", "grow", "christmas")
 KIND_NAMES = {"day": "A day in Gino's life", "night": "While you sleep", "dream": "A dream, then a painting",
               "made": "Something he made", "cute": "Cute moments", "tour": "Home tour",
-              "grow": "Watch my home grow"}
+              "grow": "Watch my home grow", "christmas": "Christmas morning 🎄"}
 EVERYDAY = ("day", "cute", "night", "tour", "grow")  # on days with no fresh dream or new thing, these take turns
 FLAT_THINGS = ("path", "pond", "bridge")  # not worth a stop on a home tour
 SOUNDS = config.ROOT / "gino" / "sounds"
@@ -369,6 +371,11 @@ def _tour_stops(state: dict) -> list[dict]:
     return out
 
 
+def _local(ts: float) -> dt.datetime:
+    from .brain import tz  # late import: brain imports this module
+    return dt.datetime.fromtimestamp(ts, tz())
+
+
 def plan(kind: str, now: float | None = None) -> dict:
     """The shots, captions and the post's text for one clip. Everything in it is safe for the whole world."""
     now = now or time.time()
@@ -408,6 +415,45 @@ def plan(kind: str, now: float | None = None) -> dict:
             text = (f"Last night Gino had a dream, so in the morning he painted it: '{p['title']}' 🌙🎨 "
                     "He's an AI capybara who lives his own life, all on his own.")
             title = "Gino dreamed it, then painted it"
+
+    if kind == "christmas":
+        xmas = christmas.for_video(_local(now))
+        if not xmas or not xmas["presents"]:
+            kind = "day"
+        else:
+            source = f"christmas:{xmas['year']}"
+            hello = _opener([7.4, 7.8], "It's Christmas! 🎄", mood="excited", weather=rain)
+            tree = {"dur": 2.6, "hour": [7.8, 8.1], "weather": rain,
+                    "cam": {"around": "home", "from": [26, 12, -0.5], "to": [21, 9, -0.2]},
+                    "captions": [_line("Christmas morning in the meadow ❄️", 0.3)]}
+            unwrap, h = [], 8.2
+            for i, p in enumerate(xmas["presents"][:4]):
+                said = f"{p['name'][:1].upper()}{p['name'][1:]}! {p['emoji']}".strip()
+                shot = {"dur": 4.2, "hour": [h, h + 0.3], "weather": rain, "pose": "idle", "emotion": "excited",
+                        "cam": {"around": "gino", "from": [5.4, 2.1, 0.5 - 0.25 * (i % 2)],
+                                "to": [4.8, 1.9, 0.7 - 0.25 * (i % 2)]},
+                        "gift": {k: p[k] for k in ("name", "emoji", "kind", "color", "size", "paper", "ribbon")},
+                        "captions": [{"text": p["from"], "at": 0.2, "y": "top"}, _say(said, 1.9)]}
+                unwrap.append(shot)
+                if i == 0 and len(xmas["presents"]) < 4:  # (four presents fill the video already)
+                    unwrap.append(_react(shot, "Best day ever! 💛", mood="happy", dur=1.6))
+                h += 0.5
+            last = unwrap[-1]
+            outro = []
+            if xmas["gift_for_dad"]:  # he made a present to give, too (what it is stays a surprise)
+                outro.append({"dur": 3.2, "hour": [h, h + 0.3], "weather": rain, "pose": "idle", "emotion": "proud",
+                              "cam": {"around": "gino", "from": [5.4, 2.1, 0.4], "to": [4.8, 1.9, 0.6]},
+                              "gift": {"name": "", "emoji": "", "kind": "", "color": "", "size": 1, "paper": "#f27ca0",
+                                       "ribbon": "#ffffff", "wrapped": True},
+                              "captions": [{"text": "He made a present to give, too 🎁", "at": 0.2, "y": "top"},
+                                           _say("I made it myself! 🥹", 1.4)]})
+                last = outro[-1]
+            shots = [hello, tree, *unwrap, *outro, _ending({**last, "hour": [h + 0.4, h + 0.7]},
+                                                          "Merry Christmas! 🎄", mood="happy")]
+            what = ", ".join(f"a {p['name']} {p['emoji']}".strip() for p in xmas["presents"][:4])
+            text = (f"Christmas morning with Gino 🎄🎁 He unwrapped {what}. He's an AI capybara who lives his own "
+                    "life, all on his own.")
+            title = "Gino's Christmas morning"
 
     if kind == "made":
         item = next((b for b in _built(now - 3 * 86400) if not _already(f"item:{b['id']}")), None)
@@ -1004,6 +1050,10 @@ def slot_kind(slot: str, now: float | None = None) -> str:
     new he made first). Nights get "While you sleep" every other day or so, and another story in between (not the
     one he filmed that morning), so his videos don't all look the same."""
     now = now or time.time()
+    local = _local(now)
+    if slot == "morning" and christmas.season(local) == "day" and \
+            not _already(f"christmas:{christmas.year_of(local)}"):
+        return "christmas"  # Christmas morning: his presents
     choices = [k for k in _choices(now, everyday_all=True) if k != "night"] or ["day"]
     if slot == "night":
         recent = db.q("SELECT 1 FROM clips WHERE kind='night' AND status!='failed' AND ts>?", (now - 36 * 3600,))
