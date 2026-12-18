@@ -87,7 +87,8 @@ function shotAt(t) { return shots.find(s => t < s.t1) || shots[shots.length - 1]
 
 // ------------------------------------------------------------------ what happens in each shot (as in cartoon.html)
 const ACT = { idle: 'idle', look: 'idle', graze: 'graze', sit: 'sit', sniff: 'sniff', roll: 'roll', stretch: 'stretch',
-  dance: 'dance', hops: 'hop', hop: 'hop', nap: 'sleep', curl: 'sleep', orange: 'orange', swim: 'swim', sleep: 'sleep' };
+  dance: 'dance', hops: 'hop', hop: 'hop', nap: 'sleep', curl: 'sleep', orange: 'orange', swim: 'swim', sleep: 'sleep',
+  sing: 'sing' };
 
 function walkTo(x, y, t, dur, then) {
   [x, y] = inGrid(x, y);
@@ -234,6 +235,11 @@ function actors(s, t) {
   else if (act === 'dance') {   // arms up in turn, hips swinging, bouncing to the beat
     const b = t * Math.PI * 2 * 1.08; yawOff = 0.18 * Math.sin(b / 2); y = Math.abs(Math.sin(b)) * 0.06; roll = 0.12 * Math.sin(b / 2); tilt = 0.16 * Math.sin(b / 2);
     armL = 2.4 + 0.6 * Math.sin(b); armR = 2.4 - 0.6 * Math.sin(b); legL = Math.max(0, Math.sin(b)) * 0.4; legR = Math.max(0, -Math.sin(b)) * 0.4; f.mouth = 'grin'; f.lidT = 0; }
+  else if (act === 'sing') {   // singing his song: swaying to the beat, arms open, head bobbing, now and then eyes shut
+    const b = (t - (job.song?.at || 0)) * Math.PI * 2 * (job.song?.bpm || 104) / 60;
+    yawOff = 0.12 * Math.sin(b / 2); roll = 0.07 * Math.sin(b / 2); tilt = 0.12 * Math.sin(b / 2); nod = -0.08 + 0.05 * Math.abs(Math.sin(b / 2));
+    y = Math.abs(Math.sin(b / 2)) * 0.03; armL = 0.9 + 0.25 * Math.sin(b / 2); armR = 0.9 - 0.25 * Math.sin(b / 2); armFwdL = armFwdR = -0.35;
+    legL = Math.max(0, Math.sin(b / 2)) * 0.15; legR = Math.max(0, -Math.sin(b / 2)) * 0.15; f.lidT = 0; }
   else if (act === 'hop') { const h = Math.abs(Math.sin(t * 6)); y = h * 0.35; sq = h < 0.12 ? 0.86 : 1.06; armL = armR = 1.2 + 1.4 * h; legL = legR = -0.4 * h; f.mouth = 'grin'; }
   else if (act === 'sleep') {   // sitting curled up, his head nodding, fast asleep
     y = -0.17; legL = legR = -1.35; sq = 0.95 + Math.sin(t * 1.6) * 0.015; nod = 0.3 + Math.sin(t * 1.6) * 0.03; tilt = 0.25; armL = armR = 0.05; armFwdL = armFwdR = -0.7;
@@ -253,6 +259,14 @@ function actors(s, t) {
     const [from, to] = c.said ? [a0 + c.said[0], a0 + c.said[0] + c.said[1]] : [a0, Math.min(a1, a0 + 0.25 + String(c.text).length * 0.07)];
     if (t > from && t < to && !f.closed) talk = 0.25 + 0.75 * Math.abs(Math.sin((t - from) * 10.5)) * (0.7 + 0.3 * Math.sin((t - from) * 3.1));
   }
+  // singing: his mouth opens wide on each note and stays open while he holds it (eyes shut with joy on the long ones)
+  for (const c of s.captions || []) if (c.style === 'karaoke') for (const [a, d] of c.notes || []) {
+    const q = t - s.t0 - a;
+    if (q > -0.02 && q < d * 0.94) {
+      talk = Math.max(talk, 0.45 + 0.5 * smooth(clamp01((q + 0.02) / 0.07)) * (1 - 0.25 * clamp01((q - 0.12) / 0.3)) + 0.05 * Math.sin(q * 30));
+      if (d > 0.55 && q > 0.15 && act !== 'dance') f.closed = 'sing';
+    }
+  }
   // in the water: only his head and shoulders show above it, paddling
   const at = G.swimIn ? gp(G.swimIn.x, G.swimIn.y) : gp(G.x, G.y);
   if (G.swimIn) { y = -0.72 + Math.sin(t * 2.2) * 0.03; G.yaw += 0.004; legL = legR = 0; }
@@ -267,7 +281,7 @@ function actors(s, t) {
   // eyes: blinking now and then, sleepy lids, shut when asleep or delighted; eyebrows show the feeling
   let blink = 0; for (const p of [3.3, 5.7]) { const q = (t + p * 0.37) % p; if (q < 0.14) blink = Math.max(blink, 1 - Math.abs(q - 0.07) / 0.07); }
   const lid = f.closed ? 1 : Math.max((f.lidT || 0) * 0.25, blink);   // a kids'-show Gino keeps his big eyes open
-  const shut = f.closed ? (act === 'sleep' ? 'sleep' : 'happy') : '';   // shut eyes are drawn as a little curve
+  const shut = f.closed ? (act === 'sleep' ? 'sleep' : 'happy') : '';   // shut eyes are drawn as a little curve (also on a long sung note)
   R.eyes.forEach(e => { e.visible = !shut; e.scale.set(1, Math.max(0.07, 1 - lid), 1); });
   R.shut_happy.forEach(a => a.visible = shut === 'happy'); R.shut_sleep.forEach(a => a.visible = shut === 'sleep');
   R.brows.forEach((b, i) => { const s2 = i ? 1 : -1; b.position.y = 2.21 - 1.25 - (f.browY || 0) * 0.004; b.rotation.z = Math.PI / 2 + s2 * (f.browA || 0) * 0.012; });
@@ -468,6 +482,63 @@ function speech(text, a) {
   lines.forEach((l, i) => g.fillText(l, bx + bw / 2, by + pad * 0.6 + lh * (i + 0.5)));
   g.restore();
 }
+// the words of his song along the bottom, lighting up word by word as he sings them (the one he's singing bounces)
+function karaoke(c, s, t) {
+  const a = fade(t, s.t0 + (c.at || 0), s.t1, 0.25); if (a <= 0) return;
+  const st = t - s.t0, size = Math.round(W * 0.072);
+  g.save(); g.globalAlpha = a; g.font = `700 ${size}px Fredoka, 'Comic Sans MS', sans-serif`;
+  g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const sp = g.measureText(' ').width, maxW = W * 0.86, rows = [[]]; let rw = 0;
+  for (const wd of c.words || []) {
+    const w = g.measureText(wd[0]).width;
+    if (rows[rows.length - 1].length && rw + sp + w > maxW) { rows.push([]); rw = 0; }
+    rows[rows.length - 1].push({ wd, w }); rw += (rw ? sp : 0) + w;
+  }
+  const lh = size * 1.25, y0 = H * 0.775 - (rows.length - 1) * lh / 2;
+  rows.forEach((row, ri) => {
+    const width = row.reduce((n, o) => n + o.w, 0) + sp * (row.length - 1);
+    let x = (W - width) / 2;
+    row.forEach(({ wd, w }, wi) => {
+      const [text, from, to] = wd, on = st >= from, now = on && st < to + 0.05;
+      const k = now ? Math.sin(clamp01((st - from) / Math.max(0.15, Math.min(0.35, to - from))) * Math.PI) : 0;
+      const yy = y0 + ri * lh - k * 12 * px, sc = 1 + 0.1 * k;
+      g.save(); g.translate(x + w / 2, yy); g.scale(sc, sc);
+      g.textAlign = 'center';
+      g.lineWidth = size * 0.36; g.strokeStyle = '#ffffff'; g.strokeText(text, 0, 0);   // a white edge, then purple ink
+      g.lineWidth = size * 0.17; g.strokeStyle = INK; g.strokeText(text, 0, 0);
+      g.fillStyle = on ? RAINBOW[(ri * 3 + wi) % RAINBOW.length] : '#ffffff';
+      g.fillText(text, 0, 0); g.restore();
+      x += w + sp;
+    });
+  });
+  g.restore();
+}
+// little music notes floating up from him while he sings
+function musicNotes(t, s) {
+  const f = headAt(); if (!f) return;
+  g.save();
+  const r = Math.max(14 * px, Math.min(34 * px, f.r * 0.32));
+  for (let i = 0; i < 4; i++) {
+    const k = (t * 0.38 + i / 4) % 1, side = i % 2 ? 1 : -1;
+    const x = f.x + side * f.r * (1.1 + k * 0.9) + Math.sin(k * 7 + i) * 10 * px, y = f.y - f.r * (0.4 + k * 2.2);
+    if (y < H * 0.2) continue;
+    g.globalAlpha = Math.sin(k * Math.PI) * fade(t, s.t0, s.t1, 0.3);
+    g.fillStyle = RAINBOW[(i * 2 + 1) % RAINBOW.length]; g.strokeStyle = '#ffffff'; g.lineWidth = 4 * px;
+    g.save(); g.translate(x, y); g.rotate(0.25 * Math.sin(k * 6 + i));
+    const two = i % 2 === 0;
+    const heads = two ? [[-r * 0.55, 0], [r * 0.75, -r * 0.35]] : [[0, 0]];
+    g.beginPath();
+    for (const [hx, hy] of heads) { g.ellipse(hx, hy, r * 0.42, r * 0.32, -0.4, 0, Math.PI * 2); }
+    g.stroke(); g.fill();
+    g.fillRect(heads[0][0] + r * 0.3, heads[0][1] - r * 1.55, r * 0.14, r * 1.55);
+    if (two) { g.fillRect(heads[1][0] + r * 0.3, heads[1][1] - r * 1.55, r * 0.14, r * 1.55);
+      g.beginPath(); g.moveTo(heads[0][0] + r * 0.3, heads[0][1] - r * 1.55); g.lineTo(heads[1][0] + r * 0.44, heads[1][1] - r * 1.55);
+      g.lineTo(heads[1][0] + r * 0.44, heads[1][1] - r * 1.2); g.lineTo(heads[0][0] + r * 0.3, heads[0][1] - r * 1.2); g.fill(); }
+    else { g.beginPath(); g.moveTo(r * 0.44, -r * 1.55); g.quadraticCurveTo(r * 1.1, -r * 1.1, r * 0.75, -r * 0.6); g.lineTo(r * 0.44, -r * 1.2); g.fill(); }
+    g.restore();
+  }
+  g.restore();
+}
 function zzz(t) {   // little Zs floating up when he sleeps
   const f = headAt(); if (!f) return;
   g.save(); g.fillStyle = '#ffffff'; g.strokeStyle = INK; g.lineWidth = 5 * px; g.textAlign = 'center';
@@ -512,6 +583,7 @@ function bubblyTitle(text, a, y, t) {
 function overlays(t, act) {
   const s = shotAt(t);
   if (act === 'sleep') zzz(t);
+  if (job.song && (s.captions || []).some(c => c.style === 'karaoke')) musicNotes(t, s);
   if (s.tint) {   // dreamy colours for night and dream shots
     const a = fade(t, s.t0, s.t1, 0.8) * s.tint;
     const grd = g.createRadialGradient(W / 2, H / 2, W * 0.2, W / 2, H / 2, H * 0.75);
@@ -522,6 +594,7 @@ function overlays(t, act) {
   for (const c of s.captions || []) {
     const a0 = s.t0 + (c.at || 0), a1 = c.until ? s.t0 + c.until : s.t1;
     if (c.style === 'speech') { speech(c.text, fade(t, a0, a1, 0.3)); continue; }
+    if (c.style === 'karaoke') { karaoke(c, s, t); continue; }
     caption(c.text, fade(t, a0, a1), c.y === 'top' ? H * 0.17 : c.y === 'middle' ? H * 0.5 : H * 0.7, c.style);
   }
   if (s.grow && job.grow && grown > 0) {

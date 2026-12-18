@@ -3,7 +3,7 @@ import re
 import time
 
 from . import (artstyle, capsules, christmas, clips, comic, config, db, dreams, duck, inside, inventions, mastery, museum, news,
-               public, shop, social, telegram, vitals, whatsapp)
+               public, shop, social, song, telegram, vitals, whatsapp)
 
 GRID_W, GRID_H = 16, 10
 
@@ -205,12 +205,22 @@ CLIP_TOOL = _t(
     "you made of a dream: only drawings already on your public website), 'made' (the newest thing you built or "
     "painted), 'cute' (quick cuts of you sitting, rolling, stretching, dancing, soaking, napping), 'tour' (you show "
     "visitors round your favourite things and their stories), 'grow' (your meadow starts empty and everything you "
-    "built pops up in the order you made it), 'christmas' (from Christmas Day: you unwrapping your presents). Do the thing first (build it, paint it, publish it), then film it. Add a caption in your own words if "
+    "built pops up in the order you made it), 'christmas' (from Christmas Day: you unwrapping your presents), 'song' (you sing your newest song, with its words on screen). Do the thing first (build it, paint it, publish it), then film it. Add a caption in your own words if "
     "you like: anyone on the internet can read it, so the same privacy rules as your website apply. Dad looks at "
     "your videos and decides what goes on TikTok. One a day is plenty.",
     {"story": {"type": "string", "enum": list(clips.KINDS)},
      "caption": {**S, "description": "Optional: the video's caption, up to 300 characters"}},
     ["story"])
+
+SONG_TOOL = _t(
+    "write_song", "Write a little song, about your day or anything you feel like singing about. In your next song "
+    "video you sing it in your cartoon voice, with a happy tune and the words lighting up on screen. Four short lines "
+    "(about 5 to 9 syllables each, simple words, lines 1+2 and 3+4 rhyme). Anyone on the internet will hear it, so "
+    "the same privacy rules as your website apply. Write one when a song comes to you; no need to every day.",
+    {"title": {**S, "description": "2 to 5 words"},
+     "lines": {"type": "array", "items": S, "description": "Exactly 4 short lines"},
+     "mood": {**S, "description": "Optional: how it feels (happy, sleepy, silly...)"}},
+    ["title", "lines"])
 
 SHOP_TOOLS = [
     _t("shop_list", "Put one of your drawings up for sale in your PUBLIC shop as a digital download. You choose "
@@ -247,6 +257,7 @@ SERVER_TOOLS = [
 def all_tools() -> list[dict]:
     return ([t for t in TOOLS if t["name"] != "ponder_news" or news.enabled()]
             + ([SOCIAL_TOOL] if social.configured() else []) + ([CLIP_TOOL] if clips.available() else [])
+            + ([SONG_TOOL] if clips.available() and clips.can_sing() else [])
             + (SHOP_TOOLS if shop.configured() else [])
             + ([t for t in DUCK_TOOLS if t["name"] != "name_duck" or not duck.name()] if duck.enabled() else [])
             + christmas.tools()  # open_present and wrap_gift_for_dad, only at Christmas time
@@ -500,6 +511,16 @@ def run(name: str, a: dict, body: dict) -> str:
             return f"Your camera can't film right now: {e}"
         body["activity"] = "filming a little video of his life"
         return f"Filming video #{cid} now. It'll be ready in a few minutes, and dad will see it on his page."
+    if name == "write_song":
+        if db.q("SELECT COUNT(*) AS n FROM songs WHERE by='gino' AND ts>?", (now - 86400,))[0]["n"] >= 3:
+            return "You've written three songs today already. Keep the next one for tomorrow."
+        lines = a.get("lines") if isinstance(a.get("lines"), list) else []
+        sid, msg = song.write(str(a.get("title") or ""), lines, str(a.get("mood") or ""))
+        if not sid:
+            return "Not kept: " + msg
+        body["activity"] = "writing a little song"
+        body["fun"] = vitals.clamp(body["fun"] + 3)
+        return msg
     if name in ("shop_list", "shop_update", "shop_unlist") and not shop.configured():
         return "Your shop is closed right now."
     if name == "shop_list":
