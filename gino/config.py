@@ -63,6 +63,9 @@ DUCK_ON = os.environ.get("GINO_DUCK", "1") == "1"
 DUCK_MODEL = os.environ.get("GINO_DUCK_MODEL", "claude-haiku-5-5")
 DUCK_THOUGHTS_PER_DAY = max(1, int(_f("GINO_DUCK_THOUGHTS_PER_DAY", 8)))  # his own thoughts; answers to Gino are extra
 DUCK_DAILY_USD = _f("GINO_DUCK_DAILY_USD", 0.5)
+# His songs (gino/song.py): when he hasn't written one lately, this quick model writes one from his day for his song
+# video (a fraction of a cent).
+SONG_MODEL = os.environ.get("GINO_SONG_MODEL", "claude-haiku-5-5")
 
 # Who is who
 DAD_NAME = os.environ.get("GINO_DAD_NAME", "Raul")
