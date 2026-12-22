@@ -199,3 +199,12 @@ They also run by themselves on GitHub every time code changes.
 - Friends: other animals he can meet
 - Pixel-art sprites he designs for his own furniture
 - Voice: hear Gino talk
+
+## Licence
+
+Gino's code is released under the [MIT License](LICENSE). The bundled fonts keep their own licence, the SIL Open Font
+License 1.1: Fredoka ([licence](gino/static/glossy/OFL-fredoka.txt)), and Fraunces and Caveat
+([licence](gino/static/welcome/fonts/LICENSE.txt)).
+
+The lofi mix (`gino/static/music/lofi.m4a`) is not covered by the MIT License. Its rights stay with whoever made it, so
+swap in your own music if you reuse Gino.
