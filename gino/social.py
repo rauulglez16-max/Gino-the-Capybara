@@ -8,6 +8,8 @@ Safety rules, all enforced here rather than trusted to the model:
 - At most GINO_SOCIAL_MAX_PER_DAY posts in any 24 hours, at least GINO_SOCIAL_MIN_GAP_MINUTES apart.
 - It's off unless dad switches it on (GINO_SOCIAL=1) and gives it a handle and an app password.
 - Every post is saved in the `social_posts` table and shown on his public website.
+- Posts carry one or two #tags (his own, or a fitting pair added here) so people who follow #capybara and the like
+  can find him. Tags are made clickable for Bluesky's search. At most MAX_TAGS, so posts never look like spam.
 
 Uses Bluesky's public HTTP API (https://docs.bsky.app) with the standard library, so no new dependencies.
 """
@@ -26,6 +28,24 @@ log = logging.getLogger("gino.social")
 MAX_CHARS = 300  # Bluesky's limit is 300 graphemes; counting characters is stricter, so always safe
 _MENTION = re.compile(r"(?<![\w/])@[\w.-]+")
 _URL = re.compile(r"https?://[^\s<>\"')\]]*[^\s<>\"')\].,!?;:]")
+_TAG = re.compile(r"(?<![\w&#/])#([A-Za-z][A-Za-z0-9_]{1,40})")
+MAX_TAGS = 3
+# a fitting tag for what a post is about (first match wins); #capybara goes on every post that has no tags of its own
+TOPIC_TAGS = [
+    (r"\b(paint|painting|painted|drew|draw|drawing|sketch|art|artwork|colou?rs?)\b", "AIart"),
+    (r"\b(dream|dreams|dreamed|dreamt)\b", "dreams"),
+    (r"\b(advent|christmas|xmas|santa|bauble|festive)\b", "Christmas"),
+    (r"\b(snow|snowy|snowman|snowflakes?)\b", "snow"),
+    (r"\b(moon|stars?|saturn|planets?|telescope|comet|galaxy|sky at night)\b", "astronomy"),
+    (r"\b(duck|ducks|duckling)\b", "duck"),
+    (r"\b(poem|poems|poetry|haiku|verse)\b", "poetry"),
+    (r"\b(garden|gardening|flowers?|tulips?|seeds?|sprouts?|veg(etables?)?)\b", "gardening"),
+    (r"\b(blossom|sakura|cherry)\b", "sakura"),
+    (r"\b(autumn|leaves|pumpkins?)\b", "autumn"),
+    (r"\b(pond|swim|swimming|bath|spa|hot spring)\b", "chill"),
+    (r"\b(nap|napping|sleepy|snooze|cosy|cozy)\b", "cozy"),
+    (r"\b(built|build|building|made|making|invent\w*)\b", "AIart"),
+]
 
 
 def configured() -> bool:
@@ -66,6 +86,8 @@ def problem(text: str) -> str | None:
     found = public.check(text)
     if found:
         return found.replace("public website", "Bluesky account")
+    if len(_TAG.findall(text)) > MAX_TAGS:
+        return f"Too many #tags: {MAX_TAGS} at most, one or two is best."
     if _MENTION.search(text):
         return "No @mentions: you only post about your own day, you don't talk to other accounts."
     home = config.PUBLIC_URL.rstrip("/")
@@ -100,13 +122,38 @@ def _login() -> dict:
 
 
 def _facets(text: str) -> list[dict]:
-    """Make links clickable. Bluesky wants byte offsets in UTF-8."""
+    """Make links and #tags clickable. Bluesky wants byte offsets in UTF-8."""
     out = []
     for m in _URL.finditer(text):
         start = len(text[:m.start()].encode())
         out.append({"index": {"byteStart": start, "byteEnd": start + len(m.group(0).encode())},
                     "features": [{"$type": "app.bsky.richtext.facet#link", "uri": m.group(0)}]})
-    return out
+    links = [(f["index"]["byteStart"], f["index"]["byteEnd"]) for f in out]
+    for m in _TAG.finditer(text):
+        start = len(text[:m.start()].encode())
+        end = start + len(m.group(0).encode())
+        if any(a <= start < b for a, b in links):  # a # inside one of his own links is part of the link
+            continue
+        out.append({"index": {"byteStart": start, "byteEnd": end},
+                    "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": m.group(1)}]})
+    return sorted(out, key=lambda f: f["index"]["byteStart"])
+
+
+def with_tags(text: str) -> str:
+    """Add one or two fitting #tags if Gino didn't write any himself (only when they fit in the post)."""
+    if _TAG.search(text):
+        return text
+    low = _URL.sub(" ", text.lower())
+    tags = ["capybara"]
+    for pattern, tag in TOPIC_TAGS:
+        if re.search(pattern, low):
+            tags.append(tag)
+            break
+    for n in (len(tags), 1):
+        tagged = text.rstrip() + "\n\n" + " ".join("#" + t for t in tags[:n])
+        if len(tagged) <= MAX_CHARS:
+            return tagged
+    return text
 
 
 def _upload(jpeg: bytes, token: str) -> dict:
@@ -155,6 +202,7 @@ def post(text: str, take_photo: str = "", alt: str = "") -> str:
     why = problem(text)
     if why:
         return "Not posted. " + why
+    text = with_tags(text)  # one or two #tags so people who like capybaras can find him
     if take_photo and alt and public.check(alt):
         return "Not posted. The photo description: " + public.check(alt).replace("public website", "Bluesky account")
     if take_photo and not photo.available():
